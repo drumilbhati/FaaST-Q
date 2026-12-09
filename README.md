@@ -42,7 +42,7 @@ FaaST-Q strictly separates fast-path routing from slow-loop policy learning so a
 
 ![FaaST-Q Two-Speed Player–Coach Architecture](docs/design/design.png)
 
-*(Editable source: [docs/design/design.excalidraw](docs/design/design.excalidraw))*
+*(Editable source: [docs/design/design.drawio](docs/design/design.drawio))*
 
 ### A. The Player (Fast Path — Sharded Pull-Based Go Dispatcher)
 
