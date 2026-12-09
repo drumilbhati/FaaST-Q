@@ -1,0 +1,178 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=0.72in,top=0.68in,bottom=0.68in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage[table]{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+% --- Student & Project Metadata (Update these fields) ---
+\newcommand{\projecttitle}{FaaST-Q: Adaptive Pull-Based Scheduling for Bounding Cold Starts and Tail Latency in Serverless Computing}
+\newcommand{\studentname}{Drumil Bhati}
+\newcommand{\rollnumber}{AU2340211}
+\newcommand{\courseprogram}{BTech - Computer Science and Engineering}
+\newcommand{\supervisorname}{Prof. Sanjay Chaudhary}
+
+% --- Compact, Clean Formatting (3 Pages Max) ---
+\definecolor{accent}{RGB}{24, 74, 124}
+\newcommand{\g}{\cellcolor{black}} % Shorthand to fill a Gantt chart week cell
+
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}%
+  {-7pt \@plus -2pt \@minus -1pt}%
+  {3pt \@plus 1pt}%
+  {\normalfont\large\bfseries\color{accent}}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
+  {-4pt \@plus -1pt \@minus -1pt}%
+  {2pt \@plus 1pt}%
+  {\normalfont\normalsize\bfseries}}
+\makeatother
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+
+\begin{document}
+
+% --- Header / Title Block ---
+\begin{center}
+    {\LARGE\bfseries\color{accent} BTEP Project Proposal}\\[3pt]
+    {\large\bfseries \projecttitle}
+\end{center}
+\vspace{-4pt}
+\noindent\rule{\linewidth}{0.8pt}
+
+% --- 1. Project Title ---
+\section{Project Title}
+\textbf{\projecttitle}
+
+% --- 2. Student Information ---
+\section{Student Information}
+\begin{tabularx}{\linewidth}{@{}l X l X@{}}
+    \textbf{Name:} & \studentname & \textbf{Roll Number:} & \rollnumber \\
+    \textbf{Course/Program:} & \courseprogram & \textbf{Supervisor:} & \supervisorname \\
+\end{tabularx}
+
+% --- 3. Introduction ---
+\section{Introduction}
+\textbf{Background:} Modern cloud workloads which have short duration and bursty nature often can be modelled well using Serverless functions. These functions can be thought of as allowing your code to run on-demand rather than renting and blocking a VM for unused duration.
+The main benefit of Serverless execution is heavy cost-savings as compared to a fixed cost rented VM, as Serverless functions are billed only for the time they are executed.
+
+\textbf{Importance:} Serverless functions are predominantly used in event-driven architectures and agentic execution environment where stateless execution and isolation are key requirements. Cold starts in a low-latency job environment takes a large amount of time, slowing down execution speed. A fast-paced scheduler that preserves the hot-path of making scheduling decision needs to be developed
+along with a mechanism to learn from scheduling mistakes and make the scheduling decisions more efficient.
+
+\textbf{Motivation:} Large event-driven systems are designed to execute Serverless functions whenever an event triggers an action.
+This action is exactly represented as a Serverless function. In most systems, consistent hashing or other push-based mechanisms place burden on the hot-path of making quick scheduling decisions \cite{fuerst2022chrlu}.
+Instead a pull-based approach can allow us to develop lock-free algorithms for making scheduling decisions, which greatly reduce overall latency \cite{akbari2025hiku}.
+
+% --- 4. Problem Statement ---
+\section{Problem Statement}
+Serverless functions are short and bursty, scheduling them across a set of worker nodes becomes a very challenging problem. In order to execute the function as quickly as possible, a worker VM must have the function warm in it's memory.
+Keeing a function warm means to have its dependencies loaded, along with the source code to execute already present in memory of a worker.
+Under tight memory constraints, we cannot preserve each function's state in-memory and hence cold starts come up as an important issue.
+% --- 5. Objectives of the Study ---
+\section{Objectives of the Study}
+\textbf{Main Objective:} Designing and developing an efficient scheduling algorithm for FaaS (Serverless functions) to be used at scale in Cloud Computing environments.
+The algorithm design must reflect quick decision making under very high load, such that the system can perform well even at large scale which public cloud providers operate at.
+
+\textbf{Specific Objectives:}
+\begin{enumerate}
+    \item Design and develop a fast, pull-based scheduler in Go that makes quick scheduling decisions under heavy load
+    \item Allow strict per-worker memory constraints during warm as well as cold-container starts, in order to prevent OOM crashes
+    \item Design a lightweigh slow-loop RL coach that can modify the parameters used for scheduling decisions periodically, improving the overall algorithm as time progresses
+    \item Test and compare FaaST-Q against consistent-hashing (push-based) \cite{fuerst2022chrlu} as well as Hiku \cite{akbari2025hiku} (pull-based) schedulers
+\end{enumerate}
+
+% --- 6. Scope of the Study ---
+\section{Scope of the Study}
+\textbf{Included:} 
+\begin{enumerate}
+    \item Developing a sharded, pull-based scheduler in Go for warm and cold dispatches
+    \item Implement a player-coach system for learning and improving scheduling parameters using Reinforcement learning
+    \item Implementing strong worker-side memory limits in the scheduler to prevent OOM events during execution on worker nodes
+    \item Developing a Docker/containerd testbed to verify and benchmark this system across various load profiles
+\end{enumerate}
+
+\textbf{Excluded:}
+\begin{enumerate}
+    \item No external Reinforcement learning infrastructure in Python
+    \item No individual per-request Reinforcement learning decisions
+    \item No live telemetry scraping on the hot path
+    \item No multi-region or geo-distributed scheduling tests
+\end{enumerate}
+
+% --- 7. Methodology ---
+\section{Methodology}
+\textbf{Data / Information Collection:} The system does not rely on any offline learning, hence there is no need of a training dataset. However, for workload trace replay and evaluation, we use the Azure Functions public dataset \cite{azurepublicdataset}.
+
+\textbf{Tools / Instruments:}
+\begin{itemize}
+    \item \textbf{Go (Golang):} Used for developing the entire system as the sole programming language, due to its concurrency features and single binary compilation features
+    \item \textbf{Docker / containerd \& Linux cgroups:} Used to execture multiple workers capable to run docker images as the Serverless functions, along with implementing per-worker memory constraints
+    \item \textbf{Load Generator:} Go based simulator for replaying Azure traces \cite{azurepublicdataset} across various load profiles
+    \item \textbf{Git \& Benchmarking/Profiling Tools:} Used for version control, scheduler profiling (latency, memory allocation) and baseline comparisons
+\end{itemize}
+
+\textbf{Execution Steps:}
+\begin{enumerate}
+    \item Review baselines and build the Go simulator with Azure traces \cite{azurepublicdataset}
+    \item Implement baseline schedulers and shareded pull-based player-coach mechanism
+    \item Implement a slow loop Reinforcement learning coach on a seperate thread, keeping the hot-path free for quick scheduling decisions
+    \item Develop Docker/containerd testbed to deploy memory-capped workers to simulate real cold starts, eviction and zero OOM validation
+    \item Compare tail latencies (p95, p99), cold start rate and load distributions across cluster as it scales
+\end{enumerate}
+
+% --- 8. Expected Outcomes ---
+\section{Expected Outcomes}
+\begin{enumerate}
+    \item Learn about and implement distributed scheduling algorithms for FaaS clusters that can scale easily
+    \item Develop a system that handles distributed scheduling across a fleet of workers based on worker telemetry learned using RL mechanisms
+    \item Deploy and test the implementation on real job traces using public Azure function dataset \cite{azurepublicdataset}
+    \item Develop a novel mechanism to speed up scheduling decisions in cloud computing environments that can decrease overall decision-making latency for large scale workloads
+\end{enumerate}
+
+% --- 9. Timeline ---
+\section{Timeline}
+\begin{itemize}
+    \item \textbf{Phase 1 (Weeks 1--2):} Literature Survey \& Simulator Setup
+    \item \textbf{Phase 2 (Weeks 3--4):} Fast-Path Player \& Baselines
+    \item \textbf{Phase 3 (Weeks 5--7):} Slow-Loop RL Coach Integration
+    \item \textbf{Phase 4 (Weeks 8--10):} Docker / containerd Testbed
+    \item \textbf{Phase 5 (Weeks 11--12):} Benchmarking \& Final Report
+\end{itemize}
+
+\begin{center}
+\vspace{4pt}
+\footnotesize
+\renewcommand{\arraystretch}{1.35}
+\setlength{\tabcolsep}{4.5pt}
+% Use \g in a week cell to mark it active
+\begin{tabular}{|l|*{12}{c|}}
+    \hline
+    \textbf{Activity} & \textbf{W1} & \textbf{W2} & \textbf{W3} & \textbf{W4} & \textbf{W5} & \textbf{W6} & \textbf{W7} & \textbf{W8} & \textbf{W9} & \textbf{W10} & \textbf{W11} & \textbf{W12} \\
+    \hline
+    Literature \& Simulator & \g & \g &    &    &    &    &    &    &    &    &    &    \\ \hline
+    Player \& Baselines &    &    & \g & \g &    &    &    &    &    &    &    &    \\ \hline
+    RL Coach &    &    &    &    & \g & \g & \g &    &    &    &    &    \\ \hline
+    Docker Testbed &    &    &    &    &    &    &    & \g & \g & \g &    &    \\ \hline
+    Benchmarking \& Report &    &    &    &    &    &    &    &    &    &    & \g & \g \\ \hline
+\end{tabular}
+\\[5pt]
+\textbf{Figure 1:} Project timeline
+\end{center}
+
+% --- 10. References ---
+\section{References}
+\renewcommand{\refname}{\vspace{-1.4em}}
+\begin{thebibliography}{9}
+\setlength{\itemsep}{2pt}
+\footnotesize
+\bibitem{akbari2025hiku} S. Akbari and M. Hauswirth, ``HIKU: Pull-Based Scheduling for Serverless Computing,'' in \emph{2025 IEEE 25th International Symposium on Cluster, Cloud and Internet Computing (CCGrid)}, 2025, doi: 10.1109/CCGRID64434.2025.00034.
+\bibitem{fuerst2022chrlu} A. Fuerst and P. Sharma, ``Locality-aware Load-Balancing For Serverless Clusters,'' in \emph{Proceedings of the 31st International Symposium on High-Performance Parallel and Distributed Computing (HPDC '22)}, 2022, doi: 10.1145/3502181.3531459.
+\bibitem{azurepublicdataset} Microsoft Azure, ``AzurePublicDataset,'' GitHub repository. [Online]. Available: \url{https://github.com/Azure/AzurePublicDataset}.
+\end{thebibliography}
+
+\end{document}
