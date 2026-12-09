@@ -40,6 +40,10 @@ The goal is to prevent OOM cascades during traffic spikes and RL exploration (ta
 
 FaaST-Q strictly separates fast-path routing from slow-loop policy learning so adaptation does not degrade dispatch latency or cluster stability.
 
+![FaaST-Q Two-Speed Player–Coach Architecture](docs/design/design.png)
+
+*(Editable source: [docs/design/design.excalidraw](docs/design/design.excalidraw))*
+
 ### A. The Player (Fast Path — Sharded Pull-Based Go Dispatcher)
 
 Handles every incoming invocation (`OnArrival`) inside `shards[fnID % K]` with a short-held `sync.Mutex`, custom `[]WarmOffer` binary min-heap, pointer-free `noscan` value structs (`0 B/op`, `0 allocs/op`), and a single `atomic.Pointer[Playbook]` read per arrival.
