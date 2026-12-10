@@ -1,0 +1,90 @@
+# FaaST-Q Design Decisions & Architecture Diagrams
+
+This document maintains the visual architecture diagrams and key engineering design decisions for **FaaST-Q** (`faastq`), complementing [README.md](../../README.md) and [PROBLEM_STATEMENT.md](../PROBLEM_STATEMENT.md).
+
+---
+
+## 1. Architecture Diagrams
+
+### 1.1 Two-Speed "Player–Coach" System Architecture
+
+Macro cluster flow alongside zoomed-in views of `faastq-scheduler` (fast-path Player + slow-loop RL Coach) and `faastq-worker` (cgroup memory pool, priority evictor, and sandbox pool).
+
+![FaaST-Q Two-Speed Player–Coach Architecture](design.png)
+
+- **Editable draw.io source:** [design.drawio](design.drawio)
+
+### 1.2 Pull-Based Operational Scheduling Model (`F1`, `F4`, `F3` Walkthrough)
+
+Step-by-step operational view contrasting FaaST-Q against static hash tables and Vanilla Hiku (`dequeue` from RAM-aware `[]WarmOffer` min-heaps, `Power-of-k` + `Hard RAM Guardrail` on cold miss `F4`, and async `enqueue` via `OFFER` / `EVICT`).
+
+![FaaST-Q Pull-Based Operational Model](pull_model.png)
+
+- **Editable draw.io source:** [pull_model.drawio](pull_model.drawio)
+
+### 1.3 Routing Across Core Serverless Scenarios (Uniform, Flash Burst, Tight RAM)
+
+Side-by-side comparison of **Hash-Based (CH-BL)**, **Vanilla Hiku**, and **FaaST-Q** across uniform load, skewed flash bursts (`F3 × 6`), and heterogeneous tight-RAM arrivals (`F4 = 2 GB` when `W1` only has `1 GB` free).
+
+![FaaST-Q Scenarios Comparison](scenarios_comparison.png)
+
+- **Editable draw.io source:** [scenarios_comparison.drawio](scenarios_comparison.drawio)
+
+### 1.4 Zero-Allocation Playbook Swap & Bounded Lazy Heap Re-Scoring
+
+Shows how the slow-path RL Coach atomically publishes `Epoch = 2` via `atomic.Pointer[Playbook]` while `popBestWarm()` lazily discards stale `WorkerEpoch` entries, enforces the Hard RAM Guardrail, and bounds `PlaybookEpoch` re-scoring to `maxRescoreSteps = 4` per arrival.
+
+![Zero-Allocation Playbook Swap and Lazy Heap Re-Scoring](lazy_heap_swap.png)
+
+- **Editable draw.io source:** [lazy_heap_swap.drawio](lazy_heap_swap.drawio)
+
+### 1.5 Two-Level Dynamic Keep-Alive TTL & Worker Memory Lifecycle
+
+Illustrates how `faastq-worker` multiplies its local per-function IAT histogram (`localTTL(f)`) by the Coach's `pb.TTLScale` (`0.4×` to `1.5×`) and enforces cgroup memory caps via priority eviction (`OFFER` → TTL / pressure → `EVICT`).
+
+![Two-Level Dynamic Keep-Alive TTL Lifecycle](dynamic_ttl_lifecycle.png)
+
+- **Editable draw.io source:** [dynamic_ttl_lifecycle.drawio](dynamic_ttl_lifecycle.drawio)
+
+---
+
+## 2. Architecture Decision Log
+
+### DD-01: 100% Pure Go Across Control Plane, Worker, and Simulator
+- **Decision:** Implement `faastq-scheduler`, `faastq-worker`, and `faastq-sim` entirely in Go with no Python, PyTorch, TensorFlow, Redis, or external ML inference sidecars.
+- **Rationale:** Keeps hot-path dispatch in-memory (`~1–5 µs`), avoids cross-process RPC/IPC latency on scheduling decisions, and enables single-binary deployment and shared `Scheduler` interface execution across simulation and Docker/containerd.
+
+### DD-02: Two-Speed "Player–Coach" Separation
+- **Decision:** Strictly decouple per-request dispatch (**The Player**, fast path) from reinforcement learning (**The Coach**, slow path on a `60s` tick with a `5s` / `>25%` delta tripwire).
+- **Rationale:** Running RL inference per invocation adds millisecond overhead and risks OOMs during exploration. Publishing immutable `Playbook` structs via `atomic.Pointer[Playbook]` gives the Player a wait-free single-pointer read per arrival.
+
+### DD-03: Sharded Pull-Based Hot Path (`shards[fnID % K]`) with `noscan` Structs
+- **Decision:** Partition per-function `[]WarmOffer` binary min-heaps across `K` shards indexed by `fnID % K`, each guarded by a short-held `sync.Mutex`, using pointer-free value structs (`WorkerState`, `WarmOffer`) and integer fixed-point arithmetic (`0 B/op`, `0 allocs/op`).
+- **Rationale:** Eliminates global scheduler lock contention while preserving exact min-heap ordering across `10–500+` workers without heap-allocating lock-free list/tree nodes.
+- **Tradeoff Noted:** Under an extreme single-function hot spot (100% of arrivals hitting one `fnID`), requests for that function serialize on one shard mutex. If `testing.B` benchmarks show single-`fnID` lock contention, the warm queue can be swapped for a lock-free `[W/64]atomic.Uint64` worker bitmask + bit-packed CAS `WorkerState` scoreboard.
+
+### DD-04: Bounded Lazy Heap Maintenance (`WorkerEpoch` & `PlaybookEpoch`)
+- **Decision:** Never run stop-the-world heap rebuilds on worker evictions or playbook swaps. Store `WorkerEpoch` (for lazy deletion of evicted/stale offers) and `PlaybookEpoch` (bounded to `maxRescoreSteps = 4` lazy re-scores per `OnArrival`) directly inside `WarmOffer`.
+- **Rationale:** Amortizes scoring weight shifts across arrivals and guarantees bounded hot-path tail latency (`~1–5 µs`).
+
+### DD-05: Non-Overridable Hard RAM Guardrail & Predicted Scoreboard
+- **Decision:** Enforce `FreeRAMMB >= memReqMB` and `Load < pb.SpilloverLoadThresh` unconditionally before every warm or cold dispatch. Maintain an in-memory `WorkerState` scoreboard updated immediately on dispatch (reserving `memReqMB` before container boot finishes) and reconciled asynchronously via worker `STATUS` reports.
+- **Rationale:** Directly addresses Hiku's RAM-blind `Load(w)` proxy and reactive eviction, prevents burst herding onto booting workers, and targets `0` worker OOMs regardless of RL exploration.
+
+### DD-06: Constant-Time `Power-of-k` Cold-Start Fallback
+- **Decision:** Replace Hiku's global $O(|W|)$ least-connections scan on cold misses with constant-time Power-of-$k$ random sampling (`pb.ColdK` $\in \{2, 4\}$) + `pb.PackAtLowLoad`, filtered by the Hard RAM Guardrail.
+- **Rationale:** Keeps cold-start overhead $O(1)$ as clusters scale from `10` to `500+` workers and prevents simultaneous cold bursts from herding onto a single globally least-loaded node.
+
+### DD-07: Compact `9 × 4` RL State–Action Space & Bounded Playbooks
+- **Decision:** Discretize cluster telemetry into `3` `RAMLevel` buckets (`<50%`, `50–75%`, `>=75%`) $\times$ `3` `TrafficRegime` buckets (`Steady`, `Rising`, `Bursty`) = `9` states, selecting among `4` pre-validated immutable `Playbook` presets (`Warm-First`, `Balanced`, `Memory-Tight`, `Burst-Spread`). Expose a pluggable `Learner` interface supporting `DiscountedUCB` (v1), constant-$\alpha$ `QLearner` with warm-start priors (v2), and `RuleBasedSwitcher`.
+- **Rationale:** A `36`-cell table converges online in minutes without offline training datasets. Down-weighting truncated tripwire windows (and skipping updates when `windowSamples < 30`) prevents noisy `p99Slowdown` estimates from poisoning Q-values.
+
+### DD-08: Reactive Popular-Function Replication & Dynamic Two-Level TTL (Approach A)
+- **Decision:**
+  - **Multi-container scaling:** Scale popular functions across workers reactively using `pb.SpilloverLoadThresh` + `pb.ColdK` + `pb.TTLScale` (Approach A), rather than adding proactive per-function `PREWARM` replica targets from RL.
+  - **Dynamic TTL:** Combine each worker's per-function inter-arrival time (IAT) adaptive keep-alive histogram (`pkg/worker`) with the Coach's cluster-wide `pb.TTLScale` carried in `Decision` (plus priority eviction under local RAM pressure).
+- **Rationale:** Avoids exploding the RL action space or wasting memory on speculative pre-warming (`WMT`), keeps `pkg/proto` minimal (`DISPATCH`, `OFFER`, `EVICT`, `STATUS`), and preserves per-function retention intelligence while allowing instant cluster-wide tightening (`0.4×` in `Memory-Tight`) or loosening (`1.5×` in `Warm-First`).
+
+### DD-09: Function Abstraction & Open-Loop Evaluation Discipline
+- **Decision:** Represent each serverless function (`fnID`) as a memory-capped Docker/containerd image in `faastq-worker` and as a trace-driven workload record (`memReqMB` `128 MB–2 GB` + duration) in `faastq-sim`. Evaluate all 9 policies behind a single `Scheduler` interface (`OnArrival`, `OnWorkerOffer`, `OnWorkerEvict`, `OnWorkerStatus`) using **open-loop** arrivals (`AzurePublicDataset` + `5×–20×` synthetic bursts).
+- **Rationale:** Ensures identical scheduler code runs in simulation and on real cgroups, while open-loop arrivals expose true queueing tail latency (`p99`, `p99.9`) without closed-loop coordinated omission.

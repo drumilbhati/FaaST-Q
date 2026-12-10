@@ -1,0 +1,74 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="dynamic-ttl-lifecycle" name="Dynamic Two-Level TTL and Worker Eviction">
+    <mxGraphModel dx="1220" dy="520" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1140" pageHeight="440" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="v_11" value="Two-Level Dynamic Keep-Alive TTL &amp; Worker Memory Lifecycle (DD-08, DD-09)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=14.5;fontColor=#111827;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="24" y="14" width="860" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="v_12" value="" style="whiteSpace=wrap;html=1;fillColor=#faf5ff;strokeColor=#6d28d9;strokeWidth=1.4;fontFamily=Helvetica;fontSize=11.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="24" y="58" width="285" height="224" as="geometry" />
+        </mxCell>
+        <mxCell id="v_13" value="Coach Playbook (Decision.TTLScale)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=11.5;fontColor=#5b21b6;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="38" y="66" width="255" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="v_14" value="Warm-First:    TTLScale = 1.5x (Base 90s)" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.1;fontFamily=Helvetica;fontSize=10;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=5;" vertex="1" parent="1">
+          <mxGeometry x="42" y="98" width="248" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="v_15" value="Balanced:      TTLScale = 1.0x (Base 45s)" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#475569;strokeWidth=1.1;fontFamily=Helvetica;fontSize=10;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=5;" vertex="1" parent="1">
+          <mxGeometry x="42" y="142" width="248" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="v_16" value="Burst-Spread:  TTLScale = 0.8x (Base 30s)" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#d97706;strokeWidth=1.1;fontFamily=Helvetica;fontSize=10;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=5;" vertex="1" parent="1">
+          <mxGeometry x="42" y="186" width="248" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="v_17" value="Memory-Tight:  TTLScale = 0.4x (Base 15s)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.2;fontFamily=Helvetica;fontSize=11.5;fontColor=#991b1b;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=5;" vertex="1" parent="1">
+          <mxGeometry x="42" y="230" width="248" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="v_18" value="" style="whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#1f2937;strokeWidth=1.5;fontFamily=Helvetica;fontSize=11.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="365" y="58" width="360" height="224" as="geometry" />
+        </mxCell>
+        <mxCell id="v_19" value="faastq-worker Local TTL Computation" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=11.5;fontColor=#111827;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="380" y="66" width="330" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="v_20" value="Per-Function IAT Histogram (pkg/worker)&#10;Tracks inter-arrival distribution of fnID&#10;-&gt; localTTL(f)  (fallback: pb.BaseTTL)" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="385" y="98" width="320" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="v_21" value="Effective Keep-Alive Window:&#10;&#10;effectiveTTL(f) = clamp(&#10;   localTTL(f) * pb.TTLScale, minTTL, maxTTL)" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.4;fontFamily=Helvetica;fontSize=10.5;fontColor=#1e3a8a;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="385" y="174" width="320" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e_22" value="DISPATCH&#10;(+ TTLScale)" style="html=1;strokeColor=#6d28d9;strokeWidth=1.6;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="309" y="170" as="sourcePoint" />
+            <mxPoint x="365" y="170" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v_23" value="" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.5;fontFamily=Helvetica;fontSize=11.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="785" y="58" width="330" height="224" as="geometry" />
+        </mxCell>
+        <mxCell id="v_24" value="Worker Sandbox &amp; Cgroup Lifecycle" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=11.5;fontColor=#14532d;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="800" y="66" width="300" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="v_25" value="1. Execution Finishes -&gt; Sandbox Idle&#10;Enqueues OFFER(fnID, WorkerEpoch) in PQ_f" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#15803d;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="805" y="98" width="290" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="v_26" value="2. Idle Timer = effectiveTTL(f)&#10;Warm hit reuses sandbox; else expires at TTL" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="805" y="156" width="290" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="v_27" value="3. Priority Evictor (or TTL Expiry)&#10;Frees cgroup RAM &amp; sends EVICT (Epoch++)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#991b1b;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="805" y="218" width="290" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="e_28" value="TTL" style="html=1;strokeColor=#1d4ed8;strokeWidth=1.5;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="725" y="180" as="sourcePoint" />
+            <mxPoint x="785" y="180" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v_29" value="Why Two-Level Dynamic TTL (Approach A) Beats Fixed TTL:&#10;• Preserves local per-function intelligence: Frequent functions keep longer localTTL(f) than rare long-tail functions (lower Wasted Memory Time).&#10;• Instant cluster-wide adaptation: When RAM &gt;= 75%, Coach switches to Memory-Tight (TTLScale = 0.4x), shrinking all idle timers proportionally before OOMs occur.&#10;• Zero speculative PREWARM waste: Popular functions replicate reactively via SpilloverLoadThresh + ColdK and stay warm longer when TTLScale = 1.5x." style="whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#cbd5e1;strokeWidth=1.3;fontFamily=Helvetica;fontSize=11;fontColor=#1e293b;align=left;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="24" y="314" width="1091" height="102" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

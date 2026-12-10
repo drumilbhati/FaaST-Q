@@ -6,6 +6,7 @@
 
 - **Language & Stack:** Pure Go (zero external ML/Python sidecars), trace-driven discrete-event simulator, and Docker multi-worker testbed.
 - **Problem Formulation:** See [docs/PROBLEM_STATEMENT.md](docs/PROBLEM_STATEMENT.md) for the full formal problem statement, research gaps, and success criteria.
+- **Design Decisions & Diagrams:** See [docs/design/DESIGN_DECISIONS.md](docs/design/DESIGN_DECISIONS.md) for architecture diagrams (`design.drawio`, `pull_model.drawio`) and the engineering decision log.
 
 ---
 
@@ -42,7 +43,7 @@ FaaST-Q strictly separates fast-path routing from slow-loop policy learning so a
 
 ![FaaST-Q Two-Speed Player–Coach Architecture](docs/design/design.png)
 
-*(Editable source: [docs/design/design.drawio](docs/design/design.drawio))*
+*(Editable source: [docs/design/design.drawio](docs/design/design.drawio) • Pull-model diagram & design log: [docs/design/DESIGN_DECISIONS.md](docs/design/DESIGN_DECISIONS.md))*
 
 ### A. The Player (Fast Path — Sharded Pull-Based Go Dispatcher)
 

@@ -1,0 +1,135 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="lazy-heap-swap" name="Lazy Heap Maintenance and Playbook Swap">
+    <mxGraphModel dx="1260" dy="580" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1180" pageHeight="500" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="v_11" value="Zero-Allocation Playbook Swap &amp; Bounded Lazy Heap Re-Scoring (DD-02, DD-04, DD-07)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=14.5;fontColor=#111827;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="24" y="14" width="860" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="v_12" value="" style="whiteSpace=wrap;html=1;fillColor=#faf5ff;strokeColor=#6d28d9;strokeWidth=1.4;fontFamily=Helvetica;fontSize=11.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=8;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="24" y="52" width="1132" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="v_13" value="SLOW PATH — Coach Goroutine (60s Tick / 5s &gt;25% Tripwire)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=11;fontColor=#5b21b6;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="36" y="58" width="360" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="v_14" value="1. Read Lock-Free Telemetry&#10;atomic.Uint64 + p99 hist&#10;(skip update if &lt; 30 req)" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6d28d9;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="42" y="86" width="200" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="v_15" value="2. Encode State &amp; Reward&#10;9 States (RAM x Traffic)&#10;r_t = -(p99 + cold + OOM)" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6d28d9;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="280" y="86" width="205" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="v_16" value="3. Update RL Table (9x4)&#10;QLearner / DiscountedUCB&#10;(down-weight partial ticks)" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6d28d9;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="524" y="86" width="210" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="v_17" value="4. Publish Immutable Playbook (Epoch = 2)&#10;activePlaybook.Store(&amp;Playbook{ID: BurstSpread, Epoch: 2})&#10;Zero locks, zero stop-the-world heap rebuild" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.4;fontFamily=Helvetica;fontSize=10.5;fontColor=#78350f;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="772" y="86" width="362" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="e_18" value="" style="html=1;strokeColor=#6d28d9;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="242" y="123" as="sourcePoint" />
+            <mxPoint x="280" y="123" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_19" value="" style="html=1;strokeColor=#6d28d9;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="485" y="123" as="sourcePoint" />
+            <mxPoint x="524" y="123" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_20" value="" style="html=1;strokeColor=#6d28d9;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="734" y="123" as="sourcePoint" />
+            <mxPoint x="772" y="123" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_21" value="atomic.Pointer[Playbook].Load() on next OnArrival" style="html=1;strokeColor=#6d28d9;strokeWidth=2;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="953" y="160" as="sourcePoint" />
+            <mxPoint x="953" y="218" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v_22" value="" style="whiteSpace=wrap;html=1;fillColor=#f8fbff;strokeColor=#1d4ed8;strokeWidth=1.4;fontFamily=Helvetica;fontSize=11.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=8;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="24" y="218" width="1132" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="v_23" value="HOT PATH — popBestWarm() inside shards[fnID % K] (0 B/op, 0 allocs/op, ~1–5 µs)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=11;fontColor=#1e40af;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="36" y="224" width="420" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="v_24" value="" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.3;fontFamily=Helvetica;fontSize=11.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="42" y="256" width="228" height="198" as="geometry" />
+        </mxCell>
+        <mxCell id="v_25" value="[]WarmOffer Min-Heap (noscan)" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=10.5;fontColor=#1e40af;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="52" y="262" width="208" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="v_26" value="Offer A: W3 | WEpoch=4 | PBEpoch=1&#10;(stale WEpoch, W3 evicted)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.1;fontFamily=Helvetica;fontSize=9.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=4;" vertex="1" parent="1">
+          <mxGeometry x="56" y="290" width="200" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="v_27" value="Offer B: W1 | WEpoch=7 | PBEpoch=1&#10;(stale PlaybookEpoch &lt; 2)" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#d97706;strokeWidth=1.1;fontFamily=Helvetica;fontSize=9.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=4;" vertex="1" parent="1">
+          <mxGeometry x="56" y="336" width="200" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="v_28" value="Offer C: W2 | WEpoch=9 | PBEpoch=2&#10;(fresh &amp; FreeRAM &gt;= memReq)" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.1;fontFamily=Helvetica;fontSize=9.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=4;" vertex="1" parent="1">
+          <mxGeometry x="56" y="382" width="200" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="v_29" value="Check 1: WorkerEpoch&#10;offer.WorkerEpoch != w.Epoch?&#10;-&gt; Discard Offer A (lazy delete)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.3;fontFamily=Helvetica;fontSize=10;fontColor=#7f1d1d;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="316" y="260" width="184" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="v_30" value="Check 2: Hard RAM Guardrail&#10;FreeRAMMB &lt; memReqMB or&#10;Load &gt;= SpilloverLoadThresh?&#10;-&gt; Reject unconditionally" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.6;fontFamily=Helvetica;fontSize=10;fontColor=#991b1b;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="544" y="260" width="206" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="v_31" value="Check 3: PlaybookEpoch &lt; 2&#10;rescored &lt; maxRescoreSteps (4)?&#10;-&gt; Re-score Offer B with Epoch 2&#10;&amp; PushOffer() back into heap" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#d97706;strokeWidth=1.4;fontFamily=Helvetica;fontSize=10;fontColor=#78350f;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="794" y="260" width="224" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="v_32" value="Cold Miss / Empty Heap:&#10;Fall through to O(1) Power-of-k (pb.ColdK)&#10;Reserve memReqMB on Scoreboard" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#64748b;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="316" y="392" width="340" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="v_33" value="Dispatch Valid Warm Offer (Offer C):&#10;W2 passes epoch + RAM checks -&gt; DISPATCH (+ TTLScale)&#10;Worst-case work per arrival bounded at 4 re-scores" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.5;fontFamily=Helvetica;fontSize=10.5;fontColor=#14532d;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="794" y="392" width="340" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="e_34" value="PopOffer()" style="html=1;strokeColor=#1e40af;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="270" y="296" as="sourcePoint" />
+            <mxPoint x="316" y="296" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_35" value="ok" style="html=1;strokeColor=#1e40af;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="500" y="296" as="sourcePoint" />
+            <mxPoint x="544" y="296" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_36" value="ok" style="html=1;strokeColor=#1e40af;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="750" y="296" as="sourcePoint" />
+            <mxPoint x="794" y="296" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_37" value="fresh (or budget=4)" style="html=1;strokeColor=#15803d;strokeWidth=1.5;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="950" y="332" as="sourcePoint" />
+            <mxPoint x="950" y="392" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_38" value="PushOffer(rescored)" style="html=1;strokeColor=#d97706;strokeWidth=1.3;endArrow=block;endFill=1;endSize=5;rounded=1;dashed=1;dashPattern=6 4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="835" y="332" as="sourcePoint" />
+            <mxPoint x="270" y="356" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="835" y="356" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_39" value="heap empty" style="html=1;strokeColor=#64748b;strokeWidth=1.2;endArrow=block;endFill=1;endSize=5;rounded=1;dashed=1;dashPattern=6 4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="156" y="454" as="sourcePoint" />
+            <mxPoint x="486" y="460" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="156" y="468" />
+              <mxPoint x="486" y="468" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
