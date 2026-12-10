@@ -58,32 +58,32 @@
 
 % --- 3. Introduction ---
 \section{Introduction}
-\textbf{Background:} Modern cloud workloads which have short duration and bursty nature often can be modelled well using Serverless functions. These functions can be thought of as allowing your code to run on-demand rather than renting and blocking a VM for unused duration.
-The main benefit of Serverless execution is heavy cost-savings as compared to a fixed cost rented VM, as Serverless functions are billed only for the time they are executed.
+\textbf{Background:} Modern cloud workloads which have short duration and bursty nature, which often can be modelled well using \textbf{Serverless functions}. These functions can be thought of as allowing your code to run on-demand rather than renting and blocking a VM for unused duration.
+The main benefit of Serverless execution is heavy cost-savings as compared to a fixed cost rented VM, as these functions are billed only for the time they are executed.
 
-\textbf{Importance:} Serverless functions are predominantly used in event-driven architectures and agentic execution environment where stateless execution and isolation are key requirements. Cold starts in a low-latency job environment takes a large amount of time, slowing down execution speed. A fast-paced scheduler that preserves the hot-path of making scheduling decision needs to be developed
+\textbf{Importance:} Serverless functions are predominantly used in event-driven architectures and agentic execution environment where stateless execution and isolation are key requirements. Cold starts in a low-latency job environment takes a large amount of time, slowing down execution speed \cite{shahrad2020serverless,joosen2024coldstarts}. A fast-paced scheduler that preserves the hot-path of making scheduling decision needs to be developed \cite{cvetkovic2024dirigent}
 along with a mechanism to learn from scheduling mistakes and make the scheduling decisions more efficient.
 
 \textbf{Motivation:} Large event-driven systems are designed to execute Serverless functions whenever an event triggers an action.
-This action is exactly represented as a Serverless function. In most systems, consistent hashing or other push-based mechanisms place burden on the hot-path of making quick scheduling decisions \cite{fuerst2022chrlu}.
-Instead a pull-based approach can allow us to develop lock-free algorithms for making scheduling decisions, which greatly reduce overall latency \cite{akbari2025hiku}.
+This action is exactly represented as a Serverless function. In most systems, consistent hashing or other push-based mechanisms place burden on the hot-path which slows down scheduling decisions \cite{fuerst2022chrlu,mirrokni2018chbl}.
+Instead a pull-based approach can allow workers to advertise their readiness in order for the next function instance to run. Such an approach reduces synchronization overhead and allows for better load balancing \cite{akbari2025hiku,lu2011jiq,ousterhout2013sparrow}.
 
 % --- 4. Problem Statement ---
 \section{Problem Statement}
-Serverless functions are short and bursty, scheduling them across a set of worker nodes becomes a very challenging problem. In order to execute the function as quickly as possible, a worker VM must have the function warm in it's memory.
-Keeing a function warm means to have its dependencies loaded, along with the source code to execute already present in memory of a worker.
-Under tight memory constraints, we cannot preserve each function's state in-memory and hence cold starts come up as an important issue.
+Serverless functions are short and bursty, scheduling them across a set of worker nodes becomes a very challenging problem due to memory constraints on worker nodes. In order to execute the function as quickly as possible, a worker VM must have the function's code loaded \textbf{(warm)} along with it's dependecies in the worker's memory.
+Under tight memory constraints, we cannot preserve each function's state in-memory and hence \textbf{cold starts} (loading the function's code and dependecies in memory during execution) becomes an important issue \cite{fuerst2021faascache}.
 % --- 5. Objectives of the Study ---
 \section{Objectives of the Study}
-\textbf{Main Objective:} Designing and developing an efficient scheduling algorithm for FaaS (Serverless functions) to be used at scale in Cloud Computing environments.
+\textbf{Main Objective:} Designing and developing an efficient scheduling algorithm for \textbf{FaaS (Serverless functions)} to be used at scale in Cloud Computing environments.
 The algorithm design must reflect quick decision making under very high load, such that the system can perform well even at large scale which public cloud providers operate at.
+In addition the scheduling decisions must decrease cold-start rates which lead to a decrease in latency and better memory utilization across the system.
 
 \textbf{Specific Objectives:}
 \begin{enumerate}
-    \item Design and develop a fast, pull-based scheduler in Go that makes quick scheduling decisions under heavy load
-    \item Allow strict per-worker memory constraints during warm as well as cold-container starts, in order to prevent OOM crashes
-    \item Design a lightweigh slow-loop RL coach that can modify the parameters used for scheduling decisions periodically, improving the overall algorithm as time progresses
-    \item Test and compare FaaST-Q against consistent-hashing (push-based) \cite{fuerst2022chrlu} as well as Hiku \cite{akbari2025hiku} (pull-based) schedulers
+    \item Design and develop a fast (\textasciitilde 1-5 $\mu$s), pull-based scheduler in Go that makes quick scheduling decisions under heavy load \cite{cvetkovic2024dirigent,mitzenmacher2001power}
+    \item Allow strict per-worker memory constraints during warm as well as cold-container starts, in order to prevent OOM crashes \cite{fuerst2021faascache}
+    \item Design a lightweight slow-loop RL coach that can modify the parameters used for scheduling decisions periodically, improving the overall algorithm as time progresses \cite{agarwal2021rl}
+    \item Test and compare FaaST-Q against consistent-hashing (push-based) \cite{fuerst2022chrlu,mirrokni2018chbl} as well as Hiku \cite{akbari2025hiku} (pull-based) schedulers \cite{kaffes2022hermod}
 \end{enumerate}
 
 % --- 6. Scope of the Study ---
@@ -106,12 +106,12 @@ The algorithm design must reflect quick decision making under very high load, su
 
 % --- 7. Methodology ---
 \section{Methodology}
-\textbf{Data / Information Collection:} The system does not rely on any offline learning, hence there is no need of a training dataset. However, for workload trace replay and evaluation, we use the Azure Functions public dataset \cite{azurepublicdataset}.
+\textbf{Data / Information Collection:} The system does not rely on any offline learning, hence there is no need of a training dataset. However, for workload trace replay and evaluation, we would use the Azure Functions public dataset \cite{azurepublicdataset,shahrad2020serverless,joosen2024coldstarts}.
 
 \textbf{Tools / Instruments:}
 \begin{itemize}
     \item \textbf{Go (Golang):} Used for developing the entire system as the sole programming language, due to its concurrency features and single binary compilation features
-    \item \textbf{Docker / containerd \& Linux cgroups:} Used to execture multiple workers capable to run docker images as the Serverless functions, along with implementing per-worker memory constraints
+    \item \textbf{Docker / containerd \& Linux cgroups:} Used to execute multiple workers capable to run docker images as the Serverless functions, along with implementing per-worker memory constraints
     \item \textbf{Load Generator:} Go based simulator for replaying Azure traces \cite{azurepublicdataset} across various load profiles
     \item \textbf{Git \& Benchmarking/Profiling Tools:} Used for version control, scheduler profiling (latency, memory allocation) and baseline comparisons
 \end{itemize}
@@ -119,8 +119,8 @@ The algorithm design must reflect quick decision making under very high load, su
 \textbf{Execution Steps:}
 \begin{enumerate}
     \item Review baselines and build the Go simulator with Azure traces \cite{azurepublicdataset}
-    \item Implement baseline schedulers and shareded pull-based player-coach mechanism
-    \item Implement a slow loop Reinforcement learning coach on a seperate thread, keeping the hot-path free for quick scheduling decisions
+    \item Implement baseline schedulers and sharded pull-based player-coach mechanism
+    \item Implement a slow loop Reinforcement learning coach on a separate thread, keeping the hot-path free for quick scheduling decisions
     \item Develop Docker/containerd testbed to deploy memory-capped workers to simulate real cold starts, eviction and zero OOM validation
     \item Compare tail latencies (p95, p99), cold start rate and load distributions across cluster as it scales
 \end{enumerate}
@@ -167,12 +167,22 @@ The algorithm design must reflect quick decision making under very high load, su
 % --- 10. References ---
 \section{References}
 \renewcommand{\refname}{\vspace{-1.4em}}
-\begin{thebibliography}{9}
-\setlength{\itemsep}{2pt}
-\footnotesize
-\bibitem{akbari2025hiku} S. Akbari and M. Hauswirth, ``HIKU: Pull-Based Scheduling for Serverless Computing,'' in \emph{2025 IEEE 25th International Symposium on Cluster, Cloud and Internet Computing (CCGrid)}, 2025, doi: 10.1109/CCGRID64434.2025.00034.
-\bibitem{fuerst2022chrlu} A. Fuerst and P. Sharma, ``Locality-aware Load-Balancing For Serverless Clusters,'' in \emph{Proceedings of the 31st International Symposium on High-Performance Parallel and Distributed Computing (HPDC '22)}, 2022, doi: 10.1145/3502181.3531459.
-\bibitem{azurepublicdataset} Microsoft Azure, ``AzurePublicDataset,'' GitHub repository. [Online]. Available: \url{https://github.com/Azure/AzurePublicDataset}.
+\begin{thebibliography}{13}
+\setlength{\itemsep}{1pt}
+\scriptsize
+\bibitem{akbari2025hiku} S. Akbari and M. Hauswirth, ``HIKU: Pull-Based Scheduling for Serverless Computing,'' in \emph{IEEE/ACM CCGrid}, 2025, doi: 10.1109/CCGRID64434.2025.00034.
+\bibitem{fuerst2022chrlu} A. Fuerst and P. Sharma, ``Locality-aware Load-Balancing For Serverless Clusters,'' in \emph{ACM HPDC}, 2022, doi: 10.1145/3502181.3531459.
+\bibitem{azurepublicdataset} Microsoft Azure, ``AzurePublicDataset,'' GitHub repository. \url{https://github.com/Azure/AzurePublicDataset}.
+\bibitem{shahrad2020serverless} M. Shahrad et al., ``Serverless in the Wild: Characterizing and Optimizing the Serverless Workload at a Large Cloud Provider,'' in \emph{USENIX ATC}, 2020.
+\bibitem{lu2011jiq} Y. Lu et al., ``Join-Idle-Queue: A Novel Load Balancing Algorithm for Dynamically Scalable Web Services,'' \emph{Performance Evaluation}, vol. 68, no. 11, pp. 1056--1071, 2011.
+\bibitem{ousterhout2013sparrow} K. Ousterhout et al., ``Sparrow: Distributed, Low Latency Scheduling,'' in \emph{ACM SOSP}, 2013.
+\bibitem{mitzenmacher2001power} M. Mitzenmacher, ``The Power of Two Choices in Randomized Load Balancing,'' \emph{IEEE Trans. Parallel Distrib. Syst.}, vol. 12, no. 10, pp. 1094--1104, 2001, doi: 10.1109/71.955463.
+\bibitem{fuerst2021faascache} A. Fuerst and P. Sharma, ``FaasCache: Keeping Serverless Computing Alive with Greedy-Dual Caching,'' in \emph{ACM ASPLOS}, 2021.
+\bibitem{mirrokni2018chbl} V. Mirrokni, M. Thorup, and M. Zadimoghaddam, ``Consistent Hashing with Bounded Loads,'' in \emph{ACM-SIAM SODA}, 2018.
+\bibitem{kaffes2022hermod} K. Kaffes, N. J. Yadwadkar, and C. Kozyrakis, ``Hermod: Principled and Practical Scheduling for Serverless Functions,'' in \emph{ACM SoCC}, 2022.
+\bibitem{cvetkovic2024dirigent} L. Cvetkovi\'c et al., ``Dirigent: Lightweight Serverless Orchestration,'' in \emph{ACM SOSP}, 2024.
+\bibitem{joosen2024coldstarts} A. Joosen et al., ``Serverless Cold Starts and Where to Find Them,'' \emph{arXiv:2410.06145}, 2024.
+\bibitem{agarwal2021rl} S. Agarwal, M. A. Rodriguez, and R. Buyya, ``A Reinforcement Learning Approach to Reduce Serverless Function Cold Start Frequency,'' in \emph{IEEE/ACM CCGrid}, 2021.
 \end{thebibliography}
 
 \end{document}
