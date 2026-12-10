@@ -70,7 +70,7 @@ Instead a pull-based approach can allow workers to advertise their readiness in 
 
 % --- 4. Problem Statement ---
 \section{Problem Statement}
-Serverless functions are short and bursty, scheduling them across a set of worker nodes becomes a very challenging problem due to memory constraints on worker nodes. In order to execute the function as quickly as possible, a worker VM must have the function's code loaded \textbf{(warm)} along with it's dependecies in the worker's memory.
+Serverless functions are short and bursty, scheduling them across a set of worker nodes becomes a very challenging problem due to memory constraints on worker nodes. In order to execute the function as quickly as possible, a worker VM must have the function's code loaded \textbf{(warm)} along with it's dependencies in the worker's memory.
 Under tight memory constraints, we cannot preserve each function's state in-memory and hence \textbf{cold starts} (loading the function's code and dependecies in memory during execution) becomes an important issue \cite{fuerst2021faascache}.
 % --- 5. Objectives of the Study ---
 \section{Objectives of the Study}
