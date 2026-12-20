@@ -2,7 +2,7 @@
 
 > **FaaST-Q: Adaptive Pull-Based Scheduling for Bounding Cold Starts and Tail Latency in Serverless Computing**
 
-This document defines the research problem, formal constraints, architectural hypotheses, and evaluation criteria for **FaaST-Q** (`faastq`), complementing the concrete Go implementation blueprint in [README.md](../README.md).
+This document defines the research problem, formal constraints, architectural hypotheses, and evaluation criteria for **FaaST-Q** (`faastq`), complementing the Go implementation blueprint in [README.md](../README.md) and the formal baseline, trace-calibration, and metric specifications in [EVALUATION_METHODOLOGY.md](EVALUATION_METHODOLOGY.md).
 
 ---
 
@@ -20,8 +20,17 @@ Production serverless workloads compound this tension with three simultaneous ch
 
 ## 2. Limitations of Existing Schedulers & Research Gap
 
-### Push-Based Locality Schedulers
-Consistent-hashing variants such as **Consistent Hashing with Bounded Loads (CH-BL)** preserve warm locality under steady, uniform traffic. Under skewed popularity or bursty arrivals, however, hash affinity concentrates load on popular workers, inducing queueing delays, cascading spillover, and local RAM exhaustion.
+### Push-Based Locality Schedulers (`CH-BL` & `CH-RLU`)
+**Consistent Hashing with Bounded Loads (`CH-BL`, `c = 1.25`)** preserves warm locality under steady, uniform traffic, but skewed popularity and bursty arrivals overload home workers, inducing queueing delays, cascading ring spillover, and local RAM exhaustion.
+
+**CH-RLU** (Fuerst & Sharma, HPDC 2022) improves on `CH-BL` with SHARDS-based popularity detection, cold/warm forwarding bounds, and stochastic noise over stale loads, but leaves four gaps that FaaST-Q addresses:
+
+1. **Stale push telemetry & high dispatch overhead:** Workers publish 1-minute Linux load averages every `5s` via a centralized Redis store, and OpenWhisk routing averages `1242.6 µs` per decision (orders of magnitude slower than FaaST-Q's `1–5 µs` pure-Go target).
+2. **RAM-blind placement:** Forwarding bounds ignore per-function memory footprints ($m_f$) and lack hard admission-side fixed-RAM guardrails (dropping only when the least-loaded server overflows).
+3. **Static hand-tuned parameters:** Thresholds (`b = 1.2`, `b_max = 6`, `max_chain_len = 3`, popularity `p = 20%`, Gaussian noise) are fixed manually rather than adapted online as traffic shifts.
+4. **Limited scale & burst evaluation:** Tested on $8 \times 32\text{ GB}$ invokers primarily under closed-loop Locust load (with one open-loop ramp peaking at ~`18 RPS`) and a `4–24` server Python simulator.
+
+*(In the 9-policy benchmark matrix, `CH-BL` represents the consistent-hashing baseline family; `CH-RLU` informs the stale-load and burst-analysis gaps above.)*
 
 ### Pull-Based Baseline: Hiku (CCGrid 2025)
 **Hiku** (Akbari & Hauswirth, CCGrid 2025, `arXiv:2502.15534`) improves warm routing with per-function idle priority queues ($PQ_f$) where workers proactively advertise idle containers, falling back to global least-connections on cold misses. FaaST-Q targets five concrete gaps in Hiku and similar pull-based schedulers:
@@ -81,7 +90,7 @@ $$r_t = -\Bigl(0.5 \cdot \min\bigl(1, \tfrac{\text{p99Slowdown} - 1}{S_{\max}}\b
 
 ## 5. Success Criteria & Experimental Validation
 
-To prove that both the **pull-based RAM-aware Player** and the **slow-loop RL Coach** contribute measurable gains, FaaST-Q must be evaluated across three environments under a unified `Scheduler` interface (`OnArrival`, `OnWorkerOffer`, `OnWorkerEvict`, `OnWorkerStatus`):
+To prove that both the **pull-based RAM-aware Player** and the **slow-loop RL Coach** contribute measurable gains, FaaST-Q must be evaluated across three environments under a unified `Scheduler` interface (`OnArrival`, `OnWorkerOffer`, `OnWorkerEvict`, `OnWorkerStatus`). Exact baseline rules, open-loop Azure trace calibration (`start = end_timestamp - duration` combined with `AzureFunctionsDataset2019` memory tiers), and metric formulas are specified in [EVALUATION_METHODOLOGY.md](EVALUATION_METHODOLOGY.md):
 
 1. **Trace-Driven Discrete-Event Simulator (Go):**
    - Open-loop arrival schedules (Azure Functions / Huawei-style burst traces plus $5\times\text{–}20\times$ synthetic flash-crowd bursts), heterogeneous memory classes (`128 MB` to `2 GB`), $1.5\times\text{–}3\times$ RAM oversubscription, and scaling sweeps (`10` to `500+` workers).
