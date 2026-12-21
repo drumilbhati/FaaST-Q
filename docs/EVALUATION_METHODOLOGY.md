@@ -24,8 +24,8 @@ For an invocation of function $f$ with memory requirement $m_f$ assigned to work
 2. **Cold start (RAM fits):** If no idle sandbox for $f$ exists and $\text{FreeRAM}(w) \ge m_f$, $w$ allocates $m_f$, waits for cold-start boot latency $t_{\text{cold}}(f)$, and executes.
 3. **CPU queueing / contention (`G/G/C_w`):** Each worker exposes $C_w$ execution slots. When `ActiveLoad(w) > C_w`, excess requests wait in a local FIFO queue until a slot frees, so packing too many invocations onto one worker surfaces honestly as queueing tail latency (`p99`, `p99.9`). (Optional processor-sharing slowdown mode scales active service rate by $\min(1, C_w / \text{ActiveLoad}(w))$.)
 4. **Cold start (RAM deficit — RAM-blind policies only):** If $\text{FreeRAM}(w) < m_f$, the worker triggers **reactive force-eviction** of idle sandboxes (oldest-idle / LRU first, or priority evictor where applicable), emitting `EVICT` notifications, until $\text{FreeRAM}(w) \ge m_f$.
-   - If sufficient idle memory is reclaimed, the request proceeds as a cold start (recording the forced evictions).
-   - If **even after evicting all idle sandboxes** $\text{FreeRAM}(w) < m_f$ (active sandboxes saturate RAM), the invocation triggers a **worker OOM event** (`OOMCount++`) and is **dropped immediately** (no automatic retries).
+    - If sufficient idle memory is reclaimed, the request proceeds as a cold start (recording the forced evictions).
+    - If **even after evicting all idle sandboxes** $\text{FreeRAM}(w) < m_f$ (active sandboxes saturate RAM), the invocation triggers a **worker OOM event** (`OOMCount++`) and is **dropped immediately** (no automatic retries).
 5. **Admission rejection (guardrail-enabled policies only):** Policies that check $\text{FreeRAM}(w) \ge m_f$ prior to dispatch return a `Reject` decision when no eligible worker can accommodate $m_f$. The request increments `AdmissionRejectCount` and is **dropped immediately** (no retry storm, `0` OOMs).
 
 **Scoreboard update contract:** All policies share the same optimistic scoreboard timing in `pkg/sim`—`Load(w)` increments and (for cold starts) `memReqMB` is reserved on dispatch, then reconciled on worker completion / `STATUS` reports (configurable heartbeat interval for stale-load experiments).
@@ -44,13 +44,13 @@ For an invocation of function $f$ with memory requirement $m_f$ assigned to work
 
 All baselines operate without an RL Coach and share the same post-execution idle sandbox TTL policy (`BaseTTL = 45s` unless otherwise swept) for apples-to-apples comparison against FaaST-Q's adaptive two-level TTL.
 
-| Policy | Locality Mechanism | Load Metric | Cold Fallback | RAM Guardrail |
-| --- | --- | --- | --- | --- |
-| **CH-BL** (`c = 1.25`) | Consistent hash ring | `Load(w)` | Walk ring clockwise | No (reactive) |
-| **Least-Loaded** | None | `Load(w)` | Global min `Load(w)` | No (reactive) |
-| **Greedy Packing** | Co-tenancy via bin-pack | Residual free RAM | Admission reject | Yes (`FreeRAM >= m_f`) |
-| **Hermod-style Hybrid** | Hash-ring affinity + warm offers | `Load(w)` | Global min `Load(w)` | No (reactive) |
-| **Vanilla Hiku** | Per-function `PQ_f` idle queue | `Load(w)` | Global min `Load(w)` | No (reactive) |
+| Policy                  | Locality Mechanism               | Load Metric       | Cold Fallback        | RAM Guardrail          |
+| ----------------------- | -------------------------------- | ----------------- | -------------------- | ---------------------- |
+| **CH-BL** (`c = 1.25`)  | Consistent hash ring             | `Load(w)`         | Walk ring clockwise  | No (reactive)          |
+| **Least-Loaded**        | None                             | `Load(w)`         | Global min `Load(w)` | No (reactive)          |
+| **Greedy Packing**      | Co-tenancy via bin-pack          | Residual free RAM | Admission reject     | Yes (`FreeRAM >= m_f`) |
+| **Hermod-style Hybrid** | Hash-ring affinity + warm offers | `Load(w)`         | Global min `Load(w)` | No (reactive)          |
+| **Vanilla Hiku**        | Per-function `PQ_f` idle queue   | `Load(w)`         | Global min `Load(w)` | No (reactive)          |
 
 ### 2.1 Consistent Hashing with Bounded Loads (`CH-BL`, `c = 1.25`)
 
@@ -86,12 +86,12 @@ Serves as the **RAM-aware static bin-packing baseline** (testing whether memory-
 
 ### 2.4 Hermod-style Static Hybrid (`HermodHybrid`)
 
-A lightweight, pure-Go abstraction inspired by Hermod (Kaffes et al., SoCC 2022) combining locality-preserving affinity under normal load with overflow load balancing under spikes. *(Explicitly documented as a Hermod-style hybrid—it omits Hermod's distributed per-worker queueing and centralized early-binding daemon protocol so it fits the unified `Scheduler` interface.)*
+A lightweight, pure-Go abstraction inspired by Hermod (Kaffes et al., SoCC 2022) combining locality-preserving affinity under normal load with overflow load balancing under spikes. _(Explicitly documented as a Hermod-style hybrid—it omits Hermod's distributed per-worker queueing and centralized early-binding daemon protocol so it fits the unified `Scheduler` interface.)_
 
 - **Parameters:** High-load spillover threshold $T_{\text{high}} = 8$ (matching FaaST-Q's `PlaybookBalanced.SpilloverLoadThresh`) and deterministic ring affinity ordering $\text{aff}(f)$ of distinct workers clockwise from `hash(fnID)`.
 - **Dispatch rule:**
-  1. Scan $\text{aff}(f)$ in ring order for the first worker $w$ that currently has an advertised warm idle sandbox for $f$ **and** satisfies $\text{Load}(w) < T_{\text{high}}$. If found, dispatch to $w$ (warm locality).
-  2. Otherwise (cold miss or affinity workers saturated), fall back to global least-loaded: pick uniformly at random (seeded) from $\{w \in W : \text{Load}(w) = \min_{u \in W} \text{Load}(u)\}$.
+    1. Scan $\text{aff}(f)$ in ring order for the first worker $w$ that currently has an advertised warm idle sandbox for $f$ **and** satisfies $\text{Load}(w) < T_{\text{high}}$. If found, dispatch to $w$ (warm locality).
+    2. Otherwise (cold miss or affinity workers saturated), fall back to global least-loaded: pick uniformly at random (seeded) from $\{w \in W : \text{Load}(w) = \min_{u \in W} \text{Load}(u)\}$.
 - **Tie-breaking:** Deterministic ring distance for step 1; seeded uniform random among minimum-`Load` workers for step 2.
 - **RAM behavior:** RAM-blind on admission; relies on worker reactive force-eviction and can OOM.
 - **Complexity:** $O(|W|)$ worst-case per arrival (global scan on overflow/cold miss).
@@ -102,13 +102,13 @@ Faithful implementation of **Algorithm 1** in Akbari & Hauswirth (CCGrid 2025, `
 
 - **State:** One idle priority queue $PQ_f$ per function $f$, ordered ascending by active connection count $\text{Load}(w)$ (**RAM-blind**).
 - **Dispatch rule (`OnArrival`):**
-  1. If $PQ_f$ is non-empty, dequeue the worker $w$ with the smallest current $\text{Load}(w)$ (breaking equal-`Load` ties FIFO by offer timestamp, then lowest `workerID`). Assign $r$ to $w$.
-  2. Else (cold miss), perform a global least-connections scan:
-     $$L_{\min} = \min_{w \in W} \text{Load}(w), \qquad W_{\min} = \{w \in W : \text{Load}(w) = L_{\min}\}$$
-     Select $w$ uniformly at random from $W_{\min}$ (seeded RNG).
+    1. If $PQ_f$ is non-empty, dequeue the worker $w$ with the smallest current $\text{Load}(w)$ (breaking equal-`Load` ties FIFO by offer timestamp, then lowest `workerID`). Assign $r$ to $w$.
+    2. Else (cold miss), perform a global least-connections scan:
+       $$L_{\min} = \min_{w \in W} \text{Load}(w), \qquad W_{\min} = \{w \in W : \text{Load}(w) = L_{\min}\}$$
+       Select $w$ uniformly at random from $W_{\min}$ (seeded RNG).
 - **Offer / eviction (`OnWorkerOffer` / `OnWorkerEvict`):**
-  - Each **idle sandbox instance** emits one `OFFER(w, f)` entry into $PQ_f$ (so a worker holding $n$ idle sandboxes of $f$ has $n$ entries, popped one-for-one on warm reuse).
-  - On `EVICT(w, f)`: remove the first matching occurrence of $w$ from $PQ_f$.
+    - Each **idle sandbox instance** emits one `OFFER(w, f)` entry into $PQ_f$ (so a worker holding $n$ idle sandboxes of $f$ has $n$ entries, popped one-for-one on warm reuse).
+    - On `EVICT(w, f)`: remove the first matching occurrence of $w$ from $PQ_f$.
 - **RAM behavior:** RAM-blind on admission; workers force-evict idle sandboxes reactively only after $\text{UsedRAM}(w) > \text{RAM}_{\max}(w)$.
 - **Complexity:** $O(\log |W|)$ on warm hit (`PQ_f` pop, using current scoreboard `Load(w)`), $O(|W|)$ on cold miss (global scan), $O(|PQ_f|)$ worst-case on direct eviction removal (or amortized $O(\log |W|)$ with lazy epoch removal preserving identical observable semantics).
 
@@ -137,38 +137,39 @@ All simulator and live cluster benchmarks use **open-loop arrival generation**:
 FaaST-Q calibrates workloads from two public Microsoft Azure datasets (used strictly for **replay evaluation**, never offline ML training):
 
 1. **Arrivals & durations — `AzureFunctionsInvocationTrace2021`:**
-   - Each trace record provides `(app, func, end_timestamp, duration)` in seconds.
-   - Reconstruct the exact open-loop arrival timestamp:
-     $$t_{\text{arr}} = \text{end\_timestamp} - \text{duration}$$
-   - Clamp any negative or malformed rows ($t_{\text{arr}} < 0$ or $\text{duration} \le 0$); drop corrupt entries and report the dropped-row count.
-   - Shift all timestamps by $t_0 = \min(t_{\text{arr}})$ so each scenario begins at virtual time $0$, and sort stably by $(t_{\text{arr}}, \text{orig\_index})$.
-   - Preserve original function identities mapped deterministically to integer `fnID`s (`0..|F|-1`).
-   - *Duration bias caveat:* `AzureFunctionsInvocationTrace2021` does not label whether an individual recorded `duration` included a cold start. Replay treats recorded `duration` as $t_{\text{exec}}(r)$ and applies the simulator's calibrated $t_{\text{cold}}(f)$ uniformly across all 9 policies so relative comparisons remain unbiased.
+    - Each trace record provides `(app, func, end_timestamp, duration)` in seconds.
+    - Reconstruct the exact open-loop arrival timestamp:
+      $$t_{\text{arr}} = \text{end\_timestamp} - \text{duration}$$
+    - Clamp any negative or malformed rows ($t_{\text{arr}} < 0$ or $\text{duration} \le 0$); drop corrupt entries and report the dropped-row count.
+    - Shift all timestamps by $t_0 = \min(t_{\text{arr}})$ so each scenario begins at virtual time $0$, and sort stably by $(t_{\text{arr}}, \text{orig\_index})$.
+    - Preserve original function identities mapped deterministically to integer `fnID`s (`0..|F|-1`).
+    - _Duration bias caveat:_ `AzureFunctionsInvocationTrace2021` does not label whether an individual recorded `duration` included a cold start. Replay treats recorded `duration` as $t_{\text{exec}}(r)$ and applies the simulator's calibrated $t_{\text{cold}}(f)$ uniformly across all 9 policies so relative comparisons remain unbiased.
 
 2. **Heterogeneous memory footprints — `AzureFunctionsDataset2019`:**
-   - Use the per-application allocated memory distribution (`AverageAllocatedMb` in `app_memory_percentiles.anon.d*.csv`) from the 2019 dataset to form empirical cumulative weights.
-   - Clamp sampled values to `[128, 2048]` MB and snap each to the nearest tier in:
-     $$m_f \in \{128,\; 256,\; 512,\; 1024,\; 2048\}\text{ MB}$$
-     (breaking exact midpoints upward to the conservative larger tier).
-   - Assign each `fnID` a single fixed tier deterministically using a dedicated seeded RNG (`memSeed`) derived from the run config, so **all 9 policies observe identical per-function memory footprints**.
+    - Use the per-application allocated memory distribution (`AverageAllocatedMb` in `app_memory_percentiles.anon.d*.csv`) from the 2019 dataset to form empirical cumulative weights.
+    - Clamp sampled values to `[128, 2048]` MB and snap each to the nearest tier in:
+      $$m_f \in \{128,\; 256,\; 512,\; 1024,\; 2048\}\text{ MB}$$
+      (breaking exact midpoints upward to the conservative larger tier).
+    - Assign each `fnID` a single fixed tier deterministically using a dedicated seeded RNG (`memSeed`) derived from the run config, so **all 9 policies observe identical per-function memory footprints**.
 
 3. **Cold-start boot latency model:**
-   - Calibrate per-tier cold-start initialization time $t_{\text{cold}}(f)$ as a monotonic function of sandbox size (configurable in `pkg/sim`; calibrated against measured container startup times on the Docker testbed in Phase 4/5). Default simulator baseline: linear-with-floor scaling spanning `150 ms` (`128 MB`) to `1200 ms` (`2048 MB`), validated against real cgroup startup measurements.
+    - Calibrate per-tier cold-start initialization time $t_{\text{cold}}(f)$ as a monotonic function of sandbox size (configurable in `pkg/sim`; calibrated against measured container startup times on the Docker testbed in Phase 4/5). Default simulator baseline: linear-with-floor scaling spanning `150 ms` (`128 MB`) to `1200 ms` (`2048 MB`), validated against real cgroup startup measurements.
 
 ### 3.3 Controlled Stress Regimes & Sweep Axes
 
 To expose the failure modes masked by unstressed benchmarks (`5 × 16 GB` VMs, 40 functions, `≤ 78 RPS`), evaluation sweeps across four axes:
 
-| Sweep Axis | Settings | Purpose |
-| --- | --- | --- |
-| **Burst multiplier** | `1×` (replay), `5×`, `10×`, `20×` flash-crowd windows | Inside each selected burst window $[t_s, t_e]$ (e.g., `30–120s`), scale inter-arrival gaps by $1/\beta$ ($\beta \in \{5, 10, 20\}$): $t'_i = t_s + (t_i - t_s)/\beta$ (or overlay $\beta - 1$ deterministically jittered trace copies) while keeping timestamps outside $[t_s, t_e]$ unchanged |
-| **RAM oversubscription** | `1.0×` (comfortable), `1.5×`, `2.0×`, `3.0×` | Set cluster memory budget relative to working-set footprint $M_{\text{ws}}$: $\sum_{w} \text{RAM}_{\max}(w) = M_{\text{ws}} / \rho_{\text{os}}$ |
-| **Cluster scale** | `10`, `50`, `100`, `250`, `500` workers | Expose $O(|W|)$ cold-scan scaling costs and lock contention vs. Power-of-$k$ |
-| **Reproducibility seeds** | `≥ 5` distinct seeds per sweep point | Report mean/median and dispersion (std or IQR) across identical arrival/memory seeds per policy |
+| Sweep Axis                | Settings                                              | Purpose                                                                                                                                                                                                                                                                                        |
+| ------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Burst multiplier**      | `1×` (replay), `5×`, `10×`, `20×` flash-crowd windows | Inside each selected burst window $[t_s, t_e]$ (e.g., `30–120s`), scale inter-arrival gaps by $1/\beta$ ($\beta \in \{5, 10, 20\}$): $t'_i = t_s + (t_i - t_s)/\beta$ (or overlay $\beta - 1$ deterministically jittered trace copies) while keeping timestamps outside $[t_s, t_e]$ unchanged |
+| **RAM oversubscription**  | `1.0×` (comfortable), `1.5×`, `2.0×`, `3.0×`          | Set cluster memory budget relative to working-set footprint $M_{\text{ws}}$: $\sum_{w} \text{RAM}_{\max}(w) = M_{\text{ws}} / \rho_{\text{os}}$                                                                                                                                                |
+| **Cluster scale**         | `10`, `50`, `100`, `250`, `500` workers               | Expose $O(                                                                                                                                                                                                                                                                                     | W   | )$ cold-scan scaling costs and lock contention vs. Power-of-$k$ |
+| **Reproducibility seeds** | `≥ 5` distinct seeds per sweep point                  | Report mean/median and dispersion (std or IQR) across identical arrival/memory seeds per policy                                                                                                                                                                                                |
 
-**Working-set definition ($M_{\text{ws}}$):** Sum of $m_f$ over all distinct functions active within the evaluated trace window, ensuring oversubscription ratios (`1.5×–3×`) are comparable across traces and cluster sizes.
+**Working-set definition ($M\_{\text{ws}}$):** Sum of $m_f$ over all distinct functions active within the evaluated trace window, ensuring oversubscription ratios (`1.5×–3×`) are comparable across traces and cluster sizes.
 
 **Warmup & sample-size rules:**
+
 - Exclude the initial cold-cluster warmup interval (`warmup = 60s` default) from steady-state latency and cold-start metrics, while reporting full-run totals (`OOMCount`, `AdmissionRejectCount`) separately.
 - Size evaluation traces so each measured run completes **`≥ 10,000`** invocations whenever reporting **`p99.9`** latency (minimum `1,000` for `p99`).
 
@@ -186,6 +187,7 @@ Every benchmark run emits the full metric set below in a unified JSON summary sc
 ### 4.1 Latency & Slowdown (Completed Invocations $R_{\text{ok}}$)
 
 For each completed request $r \in R_{\text{ok}}$, let:
+
 - $t_{\text{arr}}(r)$ = scheduled open-loop arrival time (includes queueing delay!)
 - $t_{\text{done}}(r)$ = completion time
 - $t_{\text{exec}}(r) > 0$ = pure warm execution duration
@@ -203,7 +205,7 @@ Let $R_{\text{total}}$ be total scheduled arrivals, $R_{\text{dispatched}}$ requ
 
 - **Cold-start rate (%):**
   $$\text{ColdStartRate} = 100 \cdot \frac{|R_{\text{cold}}|}{|R_{\text{dispatched}}|}$$
-  *(Normalized to fraction $[0, 1]$ inside the Coach reward equation. Always report alongside `AdmissionRejectRate` and `OOMRate` because dropping hard requests shrinks $|R_{\text{dispatched}}|$.)*
+  _(Normalized to fraction $[0, 1]$ inside the Coach reward equation. Always report alongside `AdmissionRejectRate` and `OOMRate` because dropping hard requests shrinks $|R\_{\text{dispatched}}|$.)_
 - **OOM count & rate:**
   $$\text{OOMCount} = \text{total worker OOM failures}, \qquad \text{OOMRate} = \frac{\text{OOMCount}}{|R_{\text{total}}|}$$
 - **Admission-rejection rate:**
@@ -232,7 +234,7 @@ For a vector of per-worker values $x = (x_1, \dots, x_{|W|})$ with mean $\mu = \
 $$\text{CV}(x) = \begin{cases} \sigma / \mu & \text{if } \mu > 0 \\ 0 & \text{otherwise} \end{cases}$$
 
 - **RAM-utilization CV:** $\text{CV}\bigl(\bar{u}_1, \dots, \bar{u}_{|W|}\bigr)$, where $\bar{u}_w$ is worker $w$'s time-averaged memory utilization $\frac{1}{T}\int_0^T \frac{\text{UsedRAM}_w(t)}{\text{RAM}_{\max}(w)}\,dt$.
-- **Request-count CV:** $\text{CV}\bigl(N_1, \dots, N_{|W|}\bigr)$, where $N_w$ is total requests assigned to worker $w$ over the run. *(Also compatible with Hiku's per-second variant when sampling at `1s` buckets.)*
+- **Request-count CV:** $\text{CV}\bigl(N_1, \dots, N_{|W|}\bigr)$, where $N_w$ is total requests assigned to worker $w$ over the run. _(Also compatible with Hiku's per-second variant when sampling at `1s` buckets.)_
 
 ### 4.5 Control-Plane Overhead
 
@@ -248,4 +250,4 @@ Matches [README.md](../README.md) and [PROBLEM_STATEMENT.md](PROBLEM_STATEMENT.m
 
 $$r_t = -\Bigl(0.5 \cdot \min\!\bigl(1,\; \tfrac{\text{p99Slowdown} - 1}{S_{\max}}\bigr) + 0.3 \cdot \text{coldStartRate} + 0.2 \cdot \text{guardrailOrOOMRate}\Bigr)$$
 
-where `coldStartRate` and `guardrailOrOOMRate` are computed over the Coach decision window as fractions in $[0, 1]$, `p99Slowdown` is clamped below at `1.0`, and $S_{\max} = 10.0$. *(All metrics in Sections 4.1–4.4 are reported at run level after warmup trimming; the Coach evaluates the same formulas per `60s` / tripwire window, skipping RL updates when window samples `< 30`.)*
+where `coldStartRate` and `guardrailOrOOMRate` are computed over the Coach decision window as fractions in $[0, 1]$, `p99Slowdown` is clamped below at `1.0`, and $S_{\max} = 10.0$. _(All metrics in Sections 4.1–4.4 are reported at run level after warmup trimming; the Coach evaluates the same formulas per `60s` / tripwire window, skipping RL updates when window samples `< 30`.)_
