@@ -220,9 +220,11 @@ To keep the codebase simple and fast, two interactions stay concrete instead of 
 - **Coach → Player strategy swap:** A shared `*atomic.Pointer[Playbook]` — one lock-free atomic read per arrival, zero indirection.
 - **Player → Coach telemetry counters:** Fixed `atomic.Uint64` counters + `SlowdownHistogram` inside a concrete `Telemetry` struct — readable without holding any shard lock. *(Only add a small `TelemetryReader` interface if mock telemetry is ever needed in `Coach` unit tests.)*
 
+*(Deployment-level adapters such as `CoachStateStore` for `coach_state.json` / Kubernetes `ConfigMap` checkpointing and split Coach/Player RPC bridges live inside `cmd/scheduler`, keeping these 4 core `pkg/` interfaces unchanged; see `DD-10` in [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md).)*
+
 ---
 
 ## Further Reading
 - [DATA_STRUCTURES.md](DATA_STRUCTURES.md) — Plain-English guide to all 29 data structures (Layer 0 → Layer 3)
-- [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) — Rationale behind `DD-01`–`DD-09` and architecture diagrams
+- [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) — Rationale behind `DD-01`–`DD-10` and architecture diagrams
 - [EVALUATION_METHODOLOGY.md](../EVALUATION_METHODOLOGY.md) — Formal rules for the 5 baselines, trace calibration, and metrics

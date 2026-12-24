@@ -271,5 +271,5 @@ Layer 3  Full working machines     (FaaSTQScheduler, 5 Baselines, Coach, worker.
 
 ## Further Reading
 - [README.md](../../README.md) — Overall architecture and the 4 `Playbook` presets
-- [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) — Why each choice was made (`DD-01`–`DD-09`) plus visual diagrams
+- [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) — Why each choice was made (`DD-01`–`DD-10`) plus visual diagrams
 - [EVALUATION_METHODOLOGY.md](../EVALUATION_METHODOLOGY.md) — Exact baseline rules, Azure trace calibration, and metric formulas
