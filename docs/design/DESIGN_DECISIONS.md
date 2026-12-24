@@ -46,6 +46,22 @@ Illustrates how `faastq-worker` multiplies its local per-function IAT histogram 
 
 - **Editable draw.io source:** [dynamic_ttl_lifecycle.drawio](dynamic_ttl_lifecycle.drawio)
 
+### 1.6 Kubernetes Split Deployment (Single Coach Pod + Sharded Player `StatefulSet`)
+
+Shows the Kubernetes control-plane / data-plane split (`DD-10`): an `fnID`-consistent L7 gateway routing arrivals to sharded Player pods (`StatefulSet`), a single auto-restarted Coach pod persisting its 36-cell Q-table to a Kubernetes `ConfigMap` (`< 1 KB` JSON, zero DB), additive `SlowdownHistogram` aggregation, sharded `OFFER`/`EVICT` signaling, and worker-side `REJECT_RAM_FULL` protection.
+
+![FaaST-Q Kubernetes Split Deployment](k8s_split_deployment.png)
+
+- **Editable draw.io source:** [k8s_split_deployment.drawio](k8s_split_deployment.drawio)
+
+### 1.7 Kubernetes Fault Tolerance & Recovery Flows
+
+Walks through three resilience scenarios under `DD-10`: (A) Coach pod crash and Kubernetes auto-restart with zero Player dispatch downtime, (B) worker heartbeat timeout lazy cleanup and Player pod restart resync, and (C) concurrent cross-Player cold-start admission protection via worker-side `REJECT_RAM_FULL` NACK + single Power-of-$k$ retry.
+
+![FaaST-Q Kubernetes Fault Tolerance and Recovery Flows](k8s_fault_recovery.png)
+
+- **Editable draw.io source:** [k8s_fault_recovery.drawio](k8s_fault_recovery.drawio)
+
 ---
 
 ## 2. Architecture Decision Log

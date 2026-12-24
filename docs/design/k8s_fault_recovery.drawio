@@ -1,0 +1,167 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="k8s-fault-recovery" name="FaaST-Q Kubernetes Fault Tolerance and Recovery Flows (DD-10)">
+    <mxGraphModel dx="1340" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1260" pageHeight="640" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="v_11" value="Fault Tolerance &amp; Recovery Flows in Split Kubernetes Deployment (DD-10)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=14.5;fontColor=#111827;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="24" y="14" width="1180" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="v_12" value="" style="whiteSpace=wrap;html=1;fillColor=#faf5ff;strokeColor=#6d28d9;strokeWidth=1.4;fontFamily=Helvetica;fontSize=10.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=8;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="24" y="52" width="1212" height="174" as="geometry" />
+        </mxCell>
+        <mxCell id="v_13" value="Scenario A — Coach Pod Crash &amp; Kubernetes Auto-Restart (Zero Player Dispatch Downtime)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=11;fontColor=#5b21b6;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="38" y="58" width="760" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="v_14" value="1. Coach Pod Crashes&#10;OOM / node reboot / SIGKILL&#10;(replicas: 1 Deployment)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.4;fontFamily=Helvetica;fontSize=9.8;fontColor=#7f1d1d;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="42" y="86" width="224" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="v_15" value="2. Players Keep Serving (0 µs Impact)&#10;OnArrival reads last atomic.Pointer[Playbook]&#10;Hard RAM Guardrails remain enforced" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.4;fontFamily=Helvetica;fontSize=9.6;fontColor=#1e3a8a;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="312" y="86" width="264" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="v_16" value="3. K8s Restarts Coach (~2–5s)&#10;Loads 36-cell Q-table from ConfigMap&#10;(fallback: domain warm-start priors)" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.4;fontFamily=Helvetica;fontSize=9.6;fontColor=#78350f;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="622" y="86" width="272" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="v_17" value="4. Seamless Slow-Loop Resume&#10;Aggregates Player histogram buckets&#10;Resumes 60s tick + 5s tripwire swaps" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.4;fontFamily=Helvetica;fontSize=9.6;fontColor=#14532d;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="940" y="86" width="278" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="e_18" value="" style="html=1;strokeColor=#6d28d9;strokeWidth=1.5;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="266" y="123" as="sourcePoint" />
+            <mxPoint x="312" y="123" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_19" value="" style="html=1;strokeColor=#6d28d9;strokeWidth=1.5;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="576" y="123" as="sourcePoint" />
+            <mxPoint x="622" y="123" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_20" value="" style="html=1;strokeColor=#15803d;strokeWidth=1.5;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="894" y="123" as="sourcePoint" />
+            <mxPoint x="940" y="123" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v_21" value="Result: 0 dropped invocations and 0 hot-path stalls. Because Coach state is only 36 floats (&lt; 1 KB) checkpointed to a K8s ConfigMap on the 60s tick,&#10;learned policy survives restarts without any database—and even a fresh cold start re-converges online within minutes." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=9.5;fontColor=#4c1d95;" vertex="1" parent="1">
+          <mxGeometry x="42" y="174" width="1170" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="v_22" value="" style="whiteSpace=wrap;html=1;fillColor=#f8fbff;strokeColor=#1d4ed8;strokeWidth=1.4;fontFamily=Helvetica;fontSize=10.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=8;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="24" y="244" width="1212" height="174" as="geometry" />
+        </mxCell>
+        <mxCell id="v_23" value="Scenario B — Worker Heartbeat Timeout &amp; Player Pod Restart (Pull-Based Soft-State Recovery)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=11;fontColor=#1e40af;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="38" y="250" width="820" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="v_24" value="" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="42" y="278" width="570" height="126" as="geometry" />
+        </mxCell>
+        <mxCell id="v_25" value="B1. Worker Node Dies (Lazy Cleanup, No Stop-the-World Scan)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=10.2;fontColor=#1e40af;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="54" y="284" width="540" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="v_26" value="Worker-3 Dies&#10;Misses 3x STATUS&#10;heartbeat lease" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.5;fontColor=#7f1d1d;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="56" y="310" width="160" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="v_27" value="Player Lease Monitor&#10;WorkerEpoch++&#10;Set FreeRAMMB = 0" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.5;fontColor=#1e3a8a;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="246" y="310" width="164" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="v_28" value="Hot Path Safe&#10;popBestWarm() drops&#10;stale offers lazily" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.5;fontColor=#14532d;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="440" y="310" width="158" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="e_29" value="" style="html=1;strokeColor=#1d4ed8;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="216" y="349" as="sourcePoint" />
+            <mxPoint x="246" y="349" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_30" value="" style="html=1;strokeColor=#15803d;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="410" y="349" as="sourcePoint" />
+            <mxPoint x="440" y="349" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v_31" value="" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="646" y="278" width="572" height="126" as="geometry" />
+        </mxCell>
+        <mxCell id="v_32" value="B2. Sharded Player Pod Restarts (Automatic Worker Resync)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=10.2;fontColor=#1e40af;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="658" y="284" width="540" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="v_33" value="player-1 Restarts&#10;K8s StatefulSet&#10;recreates player-1" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.5;fontColor=#7f1d1d;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="660" y="310" width="160" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="v_34" value="Workers Reconnect&#10;Burst STATUS + idle&#10;OFFER(fnID % N == 1)" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.5;fontColor=#78350f;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="850" y="310" width="168" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="v_35" value="Heaps Rebuilt (~1–2s)&#10;Warm queues &amp; RAM&#10;synced without DB" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.5;fontColor=#14532d;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="1048" y="310" width="156" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="e_36" value="" style="html=1;strokeColor=#b45309;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="820" y="349" as="sourcePoint" />
+            <mxPoint x="850" y="349" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_37" value="" style="html=1;strokeColor=#15803d;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1018" y="349" as="sourcePoint" />
+            <mxPoint x="1048" y="349" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v_38" value="" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.4;fontFamily=Helvetica;fontSize=10.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=8;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="24" y="436" width="1212" height="184" as="geometry" />
+        </mxCell>
+        <mxCell id="v_39" value="Scenario C — Concurrent Cross-Player Cold-Start Race (Preserving 0 Worker OOMs Across Sharded Players)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=11;fontColor=#991b1b;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="38" y="442" width="920" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="v_40" value="player-0  (fnA = 2.0 GB cold)&#10;Sees W7 FreeRAM = 2.5 GB -&gt; DISPATCH" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.4;fontColor=#1e3a8a;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="42" y="472" width="232" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="v_41" value="player-1  (fnB = 2.0 GB cold)&#10;Same ms: sees W7 FreeRAM = 2.5 GB" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.4;fontColor=#1e3a8a;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="42" y="544" width="232" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="v_42" value="worker-7  (RAM_max = 4.0 GB, 2.5 GB Free)&#10;Atomic Local Admission Check:&#10;1. fnA arrives first -&gt; reservedRAM += 2.0 GB (OK)&#10;2. fnB arrives next -&gt; 2.0 + 2.0 &gt; 2.5 GB&#10;   -&gt; Reject BEFORE container start (0 OOM!)" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b91c1c;strokeWidth=1.6;fontFamily=Helvetica;fontSize=9.4;fontColor=#7f1d1d;align=left;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="360" y="480" width="300" height="114" as="geometry" />
+        </mxCell>
+        <mxCell id="v_43" value="fnA Executes on worker-7&#10;Within cgroup RAM_max&#10;Emits STATUS (0.5 GB free)" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.4;fontFamily=Helvetica;fontSize=9.3;fontColor=#14532d;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="754" y="472" width="200" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="v_44" value="player-1 Receives NACK&#10;REJECT_RAM_FULL from W7&#10;Retries Power-of-k once" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.4;fontFamily=Helvetica;fontSize=9.3;fontColor=#78350f;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="754" y="544" width="200" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="v_45" value="fnB Placed on worker-4&#10;Healthy headroom (&gt;= 2 GB)&#10;Cluster Result: 0 OOMs" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.5;fontFamily=Helvetica;fontSize=9.5;fontColor=#14532d;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="1014" y="544" width="204" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="e_46" value="DISPATCH fnA" style="html=1;strokeColor=#1d4ed8;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="274" y="501" as="sourcePoint" />
+            <mxPoint x="360" y="514" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_47" value="DISPATCH fnB" style="html=1;strokeColor=#1d4ed8;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="274" y="573" as="sourcePoint" />
+            <mxPoint x="360" y="560" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_48" value="ADMIT" style="html=1;strokeColor=#15803d;strokeWidth=1.5;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="660" y="506" as="sourcePoint" />
+            <mxPoint x="754" y="500" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_49" value="REJECT_RAM" style="html=1;strokeColor=#b91c1c;strokeWidth=1.5;endArrow=block;endFill=1;endSize=5;rounded=1;dashed=1;dashPattern=6 4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="660" y="568" as="sourcePoint" />
+            <mxPoint x="754" y="573" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_50" value="retry" style="html=1;strokeColor=#b45309;strokeWidth=1.5;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="954" y="573" as="sourcePoint" />
+            <mxPoint x="1014" y="573" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
