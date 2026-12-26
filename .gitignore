@@ -7,6 +7,9 @@
 *.dll
 *.so
 *.dylib
+/faastq
+/faastq-*
+cmd/*/faastq-*
 
 # Test binary, built with `go test -c`
 *.test
@@ -20,6 +23,22 @@
 # Go workspace file
 go.work
 go.work.sum
+
+# Large trace datasets & archives
+*.csv
+*.tar.gz
+*.tgz
+*.zip
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.toc
+*.bbl
+*.blg
 
 # env file
 .env
