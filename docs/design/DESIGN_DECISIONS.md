@@ -79,9 +79,12 @@ Walks through three resilience scenarios under `DD-10`: (A) Coach pod crash and 
 - **Rationale:** Eliminates global scheduler lock contention while preserving exact min-heap ordering across `10–500+` workers without heap-allocating lock-free list/tree nodes.
 - **Tradeoff Noted:** Under an extreme single-function hot spot (100% of arrivals hitting one `fnID`), requests for that function serialize on one shard mutex. If `testing.B` benchmarks show single-`fnID` lock contention, the warm queue can be swapped for a lock-free `[W/64]atomic.Uint64` worker bitmask + bit-packed CAS `WorkerState` scoreboard.
 
-### DD-04: Bounded Lazy Heap Maintenance (`WorkerEpoch` & `PlaybookEpoch`)
-- **Decision:** Never run stop-the-world heap rebuilds on worker evictions or playbook swaps. Store `WorkerEpoch` (for lazy deletion of evicted/stale offers) and `PlaybookEpoch` (bounded to `maxRescoreSteps = 4` lazy re-scores per `OnArrival`) directly inside `WarmOffer`.
-- **Rationale:** Amortizes scoring weight shifts across arrivals and guarantees bounded hot-path tail latency (`~1–5 µs`).
+### DD-04: Bounded Lazy Heap Maintenance (Two-Level Invalidation & `PlaybookEpoch`)
+- **Decision:** Never run stop-the-world heap rebuilds on worker evictions, failures, or playbook swaps. Use two-level lazy invalidation alongside bounded re-scoring:
+  - **Worker-wide `WorkerEpoch`:** Stored in `WorkerState` and stamped into `WarmOffer`; bumped **only** on worker failure/heartbeat timeout or reconnect resync so dead-worker offers are discarded in `O(1)`.
+  - **Per-`(fnID, workerID)` idle offer count (inside `shards[fnID % K]`):** Incremented on `OnWorkerOffer` and decremented (clamped at `0`) on `OnWorkerEvict` or accepted warm dispatch. `popBestWarm()` lazily discards any offer whose idle count is `0`, ensuring evicting `fnB` on worker `w` never falsely invalidates `fnA`'s warm offer on `w` and supporting multiple warm sandboxes of `fnA` on the same worker.
+  - **Bounded `PlaybookEpoch` re-scoring:** Capped at `maxRescoreSteps = 4` lazy re-scores per `OnArrival`.
+- **Rationale:** Amortizes scoring weight shifts across arrivals, eliminates cross-function false cold starts under single-function evictions, and guarantees bounded hot-path tail latency (`~1–5 µs`).
 
 ### DD-05: Non-Overridable Hard RAM Guardrail & Predicted Scoreboard
 - **Decision:** Enforce `FreeRAMMB >= memReqMB` and `Load < pb.SpilloverLoadThresh` unconditionally before every warm or cold dispatch. Maintain an in-memory `WorkerState` scoreboard updated immediately on dispatch (reserving `memReqMB` before container boot finishes) and reconciled asynchronously via worker `STATUS` reports.
