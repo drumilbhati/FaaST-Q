@@ -501,9 +501,10 @@ func (r *roundRobinScheduler) OnWorkerEvict(ev scheduler.EvictEvent) {
 func (r *roundRobinScheduler) OnWorkerStatus(_ scheduler.WorkerStatus) {}
 
 func TestDeterminismBitForBit(t *testing.T) {
-	runOnce := func(seed uint64) (RunSummary, []RequestOutcome, int) {
+	runOnce := func(seed uint64) (RunSummary, []RequestOutcome, []Event, int) {
 		sched := &roundRobinScheduler{workers: 5, warm: make(map[uint32][]uint32)}
 		var outcomes []RequestOutcome
+		var events []Event
 		ticks := 0
 
 		eng, err := NewEngine(Config{
@@ -520,6 +521,7 @@ func TestDeterminismBitForBit(t *testing.T) {
 			Seed:           seed,
 			OnOutcome:      func(o RequestOutcome) { outcomes = append(outcomes, o) },
 			OnTick:         func(int64) { ticks++ },
+			OnEvent:        func(ev Event) { events = append(events, ev) },
 		}, sched)
 		if err != nil {
 			t.Fatalf("NewEngine: %v", err)
@@ -540,17 +542,20 @@ func TestDeterminismBitForBit(t *testing.T) {
 			})
 		}
 
-		return eng.Run(), outcomes, ticks
+		return eng.Run(), outcomes, events, ticks
 	}
 
-	sum1, out1, ticks1 := runOnce(2026)
-	sum2, out2, ticks2 := runOnce(2026)
+	sum1, out1, ev1, ticks1 := runOnce(2026)
+	sum2, out2, ev2, ticks2 := runOnce(2026)
 
 	if !reflect.DeepEqual(sum1, sum2) {
 		t.Fatalf("RunSummary diverged across identical seeds:\nrun1=%+v\nrun2=%+v", sum1, sum2)
 	}
 	if !reflect.DeepEqual(out1, out2) {
 		t.Fatalf("RequestOutcomes diverged across identical seeds (len1=%d len2=%d)", len(out1), len(out2))
+	}
+	if !reflect.DeepEqual(ev1, ev2) {
+		t.Fatalf("Event logs diverged across identical seeds (len1=%d len2=%d)", len(ev1), len(ev2))
 	}
 	if ticks1 != ticks2 || ticks1 == 0 {
 		t.Fatalf("periodic ticks diverged or zero: ticks1=%d ticks2=%d", ticks1, ticks2)
@@ -574,5 +579,252 @@ func TestConfigValidation(t *testing.T) {
 	}
 	if _, err := NewEngine(Config{Workers: 1, WorkerRAMMB: 1024, MinTTL: 30 * time.Second, MaxTTL: 10 * time.Second}, sched); err == nil {
 		t.Fatal("expected error for MinTTL > MaxTTL")
+	}
+}
+
+func TestMonitoringEventsDiscardedAfterDrain(t *testing.T) {
+	sched := newMockScheduler(0, 1.0, false)
+	ticks := 0
+	eng, err := NewEngine(Config{
+		Workers:        1,
+		WorkerRAMMB:    1024,
+		BaseTTL:        10 * time.Second,
+		StatusInterval: 60 * time.Second,
+		TickInterval:   60 * time.Second,
+		ColdBootFn:     func(uint32) time.Duration { return 0 },
+		Seed:           5,
+		OnTick:         func(int64) { ticks++ },
+	}, sched)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	// Finishes at 1s, TTL expires at 11s. Trailing 60s heartbeat/tick must be discarded.
+	eng.ScheduleArrival(scheduler.Request{ArrivalNs: 0, ExecDuration: time.Second, FnID: 1, MemReqMB: 256})
+	sum := eng.Run()
+
+	if sum.SimEndNs != int64(11*time.Second) {
+		t.Fatalf("SimEndNs = %v, want 11s (monitoring events must not stretch horizon)", time.Duration(sum.SimEndNs))
+	}
+	if ticks != 0 {
+		t.Fatalf("ticks = %d, want 0 (60s tick must not fire after 11s drain)", ticks)
+	}
+}
+
+func TestScheduleArrivalGuards(t *testing.T) {
+	// 1) Dynamic future arrival scheduled from a callback during Run must succeed.
+	sched := newMockScheduler(0, 1.0, false)
+	var eng *Engine
+	var err error
+	dynamicScheduled := false
+	eng, err = NewEngine(Config{
+		Workers:     1,
+		WorkerRAMMB: 1024,
+		BaseTTL:     10 * time.Second,
+		ColdBootFn:  func(uint32) time.Duration { return 0 },
+		Seed:        1,
+		OnOutcome: func(o RequestOutcome) {
+			if !dynamicScheduled && o.FnID == 1 {
+				dynamicScheduled = true
+				eng.ScheduleArrival(scheduler.Request{
+					ArrivalNs:    o.CompletionNs + int64(time.Second),
+					ExecDuration: time.Second,
+					FnID:         2,
+					MemReqMB:     128,
+				})
+			}
+		},
+	}, sched)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng.ScheduleArrival(scheduler.Request{ArrivalNs: 0, ExecDuration: time.Second, FnID: 1, MemReqMB: 128})
+	sum := eng.Run()
+	if sum.TotalArrivals != 2 || sum.Completed != 2 {
+		t.Fatalf("expected dynamic mid-Run arrival to complete, got %+v", sum)
+	}
+
+	// 2) Calling ScheduleArrival after Run returns must panic.
+	func() {
+		defer func() {
+			if r := recover(); r == nil {
+				t.Fatal("expected panic calling ScheduleArrival after Run returns")
+			}
+		}()
+		eng.ScheduleArrival(scheduler.Request{ArrivalNs: sum.SimEndNs + 1, ExecDuration: time.Second, FnID: 3, MemReqMB: 128})
+	}()
+
+	// 3) Calling ScheduleArrival with ArrivalNs < clock.Now() during Run must panic.
+	sched2 := newMockScheduler(0, 1.0, false)
+	var eng2 *Engine
+	eng2, err = NewEngine(Config{
+		Workers:     1,
+		WorkerRAMMB: 1024,
+		BaseTTL:     10 * time.Second,
+		ColdBootFn:  func(uint32) time.Duration { return 0 },
+		Seed:        2,
+		OnOutcome: func(o RequestOutcome) {
+			if o.FnID == 1 {
+				// Current clock is 2s; scheduling at 1s must panic.
+				eng2.ScheduleArrival(scheduler.Request{
+					ArrivalNs:    int64(time.Second),
+					ExecDuration: time.Second,
+					FnID:         2,
+					MemReqMB:     128,
+				})
+			}
+		},
+	}, sched2)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	eng2.ScheduleArrival(scheduler.Request{ArrivalNs: int64(time.Second), ExecDuration: time.Second, FnID: 1, MemReqMB: 128})
+	func() {
+		defer func() {
+			if r := recover(); r == nil {
+				t.Fatal("expected panic when scheduling ArrivalNs < clock.Now() during Run")
+			}
+		}()
+		eng2.Run()
+	}()
+}
+
+func TestRemoveIdlePreservesLIFOOrder(t *testing.T) {
+	// Three same-function sandboxes become idle at 1s (A), 2s (B), and 3s (C) with 10s TTL.
+	// At 11s, A expires -> remaining idle list must be [B, C] (not [C, B]).
+	// At 11.5s, arrival claims C (most recent), leaving B to expire at 12s.
+	// At 12.5s (while C is still busy), arrival must be a cold start.
+	sched := newMockScheduler(0, 1.0, false)
+	var outcomes []RequestOutcome
+	eng, err := NewEngine(Config{
+		Workers:     1,
+		WorkerRAMMB: 4096,
+		WorkerCPUs:  4,
+		BaseTTL:     10 * time.Second,
+		ColdBootFn:  func(uint32) time.Duration { return 0 },
+		Seed:        3,
+		OnOutcome:   func(o RequestOutcome) { outcomes = append(outcomes, o) },
+	}, sched)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	// Launch A, B, C concurrently so all three create distinct sandboxes finishing at 1s, 2s, 3s.
+	eng.ScheduleArrival(scheduler.Request{ArrivalNs: 0, ExecDuration: 1 * time.Second, FnID: 7, MemReqMB: 256})
+	eng.ScheduleArrival(scheduler.Request{ArrivalNs: 0, ExecDuration: 2 * time.Second, FnID: 7, MemReqMB: 256})
+	eng.ScheduleArrival(scheduler.Request{ArrivalNs: 0, ExecDuration: 3 * time.Second, FnID: 7, MemReqMB: 256})
+
+	// At 11.5s (after A expired at 11s), run a 2s request that must claim C.
+	eng.ScheduleArrival(scheduler.Request{ArrivalNs: int64(11500 * time.Millisecond), ExecDuration: 2 * time.Second, FnID: 7, MemReqMB: 256})
+	// At 12.5s (after B expired at 12s while C is busy until 13.5s), must be a cold start.
+	eng.ScheduleArrival(scheduler.Request{ArrivalNs: int64(12500 * time.Millisecond), ExecDuration: 500 * time.Millisecond, FnID: 7, MemReqMB: 256})
+
+	sum := eng.Run()
+	if sum.WarmHits != 1 || sum.ColdStarts != 4 {
+		t.Fatalf("LIFO order broken: WarmHits=%d ColdStarts=%d, want WarmHits=1 ColdStarts=4", sum.WarmHits, sum.ColdStarts)
+	}
+	// Verify outcome for the 12.5s arrival (finishes at 13.0s) was cold.
+	found125 := false
+	for _, o := range outcomes {
+		if o.ArrivalNs == int64(12500*time.Millisecond) {
+			found125 = true
+			if o.ActualWarm {
+				t.Fatalf("expected 12.5s arrival to be cold after B expired at 12s, got warm: %+v", o)
+			}
+		}
+	}
+	if !found125 {
+		t.Fatal("missing outcome for 12.5s arrival")
+	}
+}
+
+func TestTTLSingleClampAfterScale(t *testing.T) {
+	// Raw p95 IAT = 3s (< MinTTL = 5s), TTLScale = 2.0.
+	// Single clamp after scaling: clamp(3s * 2.0, 5s, 300s) = 6s.
+	// (Double clamping would yield clamp(3s, 5s) * 2.0 = 10s.)
+	sched := newMockScheduler(0, 2.0, false)
+	eng, err := NewEngine(Config{
+		Workers:     1,
+		WorkerRAMMB: 1024,
+		BaseTTL:     45 * time.Second,
+		MinTTL:      5 * time.Second,
+		MaxTTL:      300 * time.Second,
+		AdaptiveTTL: true,
+		ColdBootFn:  func(uint32) time.Duration { return 0 },
+		Seed:        4,
+	}, sched)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	// Arrivals at 0s, 3s, 6s -> two IAT samples of 3s -> p95 = 3s -> 3s * 2.0 = 6s.
+	// Third request finishes at 7s, expires at 7s + 6s = 13s.
+	for i := 0; i < 3; i++ {
+		eng.ScheduleArrival(scheduler.Request{
+			ArrivalNs:    int64(time.Duration(i*3) * time.Second),
+			ExecDuration: time.Second,
+			FnID:         9,
+			MemReqMB:     128,
+		})
+	}
+	sum := eng.Run()
+	if sum.SimEndNs != int64(13*time.Second) {
+		t.Fatalf("SimEndNs = %v, want 13s (single clamp after scale)", time.Duration(sum.SimEndNs))
+	}
+}
+
+func TestOfferAndEvictEventsOrder(t *testing.T) {
+	// Verify EventOffer is emitted on idle transition and EventEvict on both
+	// forced LRU/priority eviction and TTL expiry with exact worker/fn/time fields.
+	sched := newMockScheduler(0, 1.0, false)
+	var log []Event
+	eng, err := NewEngine(Config{
+		Workers:     1,
+		WorkerRAMMB: 512,
+		WorkerCPUs:  4,
+		BaseTTL:     10 * time.Second,
+		EvictPolicy: EvictLRU,
+		ColdBootFn:  func(uint32) time.Duration { return 0 },
+		Seed:        6,
+		OnEvent: func(ev Event) {
+			if ev.Kind == EventOffer || ev.Kind == EventEvict {
+				log = append(log, ev)
+			}
+		},
+	}, sched)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	// fn1 (512MB) arrives at 0s, completes at 1s -> EventOffer(w=0, fn=1, t=1s).
+	// fn2 (512MB) arrives at 2s -> force-evicts fn1 -> EventEvict(w=0, fn=1, t=2s, forced=true),
+	// then completes at 3s -> EventOffer(w=0, fn=2, t=3s),
+	// then TTL expires at 13s -> EventEvict(w=0, fn=2, t=13s, forced=false).
+	eng.ScheduleArrival(scheduler.Request{ArrivalNs: 0, ExecDuration: time.Second, FnID: 1, MemReqMB: 512})
+	eng.ScheduleArrival(scheduler.Request{ArrivalNs: int64(2 * time.Second), ExecDuration: time.Second, FnID: 2, MemReqMB: 512})
+	eng.Run()
+
+	want := []struct {
+		kind   EventKind
+		timeNs int64
+		worker uint32
+		fn     uint32
+		forced bool
+	}{
+		{EventOffer, int64(1 * time.Second), 0, 1, false},
+		{EventEvict, int64(2 * time.Second), 0, 1, true},
+		{EventOffer, int64(3 * time.Second), 0, 2, false},
+		{EventEvict, int64(13 * time.Second), 0, 2, false},
+	}
+
+	if len(log) != len(want) {
+		t.Fatalf("got %d OFFER/EVICT events (%+v), want %d", len(log), log, len(want))
+	}
+	for i, w := range want {
+		got := log[i]
+		if got.Kind != w.kind || got.TimeNs != w.timeNs || got.WorkerID != w.worker || got.FnID != w.fn || got.Forced != w.forced {
+			t.Fatalf("event[%d] = {kind:%d t:%v w:%d fn:%d forced:%v}, want {kind:%d t:%v w:%d fn:%d forced:%v}",
+				i, got.Kind, time.Duration(got.TimeNs), got.WorkerID, got.FnID, got.Forced,
+				w.kind, time.Duration(w.timeNs), w.worker, w.fn, w.forced)
+		}
 	}
 }

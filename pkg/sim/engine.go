@@ -24,9 +24,10 @@ type Config struct {
 	ColdBootFn     func(memReqMB uint32) time.Duration // Cold-boot latency model (default DefaultColdBootDuration).
 	Seed           uint64                              // Deterministic PRNG seed for this simulation run.
 
-	// Optional streaming hooks consumed by Issue #4 metrics and Phase 3 Coach.
+	// Optional streaming hooks consumed by Issue #4 metrics, Phase 3 Coach, and event logging.
 	OnOutcome func(RequestOutcome)
 	OnTick    func(nowNs int64)
+	OnEvent   func(Event)
 }
 
 func (c *Config) normalize() error {
@@ -131,7 +132,8 @@ type Engine struct {
 	ooms            uint64
 	eventsProcessed uint64
 
-	started bool
+	started  bool
+	finished bool
 }
 
 // NewEngine validates cfg and builds a deterministic Engine driving sched.
@@ -176,6 +178,12 @@ func (e *Engine) RNG() *rand.Rand {
 func (e *Engine) ScheduleArrival(req scheduler.Request) {
 	if req.ArrivalNs < 0 {
 		panic(fmt.Sprintf("sim: negative arrival timestamp %d", req.ArrivalNs))
+	}
+	if e.finished {
+		panic("sim: Engine.ScheduleArrival cannot be called after Run returns")
+	}
+	if req.ArrivalNs < e.clock.Now() {
+		panic(fmt.Sprintf("sim: arrival timestamp %d precedes current clock %d", req.ArrivalNs, e.clock.Now()))
 	}
 	e.pendingArrivals++
 	e.pushEvent(Event{
@@ -238,16 +246,28 @@ func (e *Engine) Run() RunSummary {
 		if ev.Kind == EventTTLExpire && e.isStaleTTLExpire(ev) {
 			continue
 		}
+		// Discard trailing monitoring events once all workload state has drained
+		// so they do not extend SimEndNs or dilute AvgRAMUtilization.
+		if (ev.Kind == EventStatusHeartbeat || ev.Kind == EventPeriodicTick) && !e.hasWorkRemaining() {
+			continue
+		}
 		e.clock.AdvanceTo(ev.TimeNs)
 		e.eventsProcessed++
+		if e.cfg.OnEvent != nil {
+			e.cfg.OnEvent(ev)
+		}
 
 		switch ev.Kind {
 		case EventArrival:
 			e.handleArrival(ev)
 		case EventComplete:
 			e.handleComplete(ev)
+		case EventOffer:
+			e.handleOffer(ev)
 		case EventTTLExpire:
 			e.handleTTLExpire(ev)
+		case EventEvict:
+			e.handleEvict(ev)
 		case EventStatusHeartbeat:
 			e.handleStatusHeartbeat(ev)
 		case EventPeriodicTick:
@@ -257,6 +277,7 @@ func (e *Engine) Run() RunSummary {
 		}
 	}
 
+	e.finished = true
 	endNs := e.clock.Now()
 	return e.buildSummary(endNs)
 }
@@ -297,7 +318,7 @@ func (e *Engine) handleArrival(ev Event) {
 	if sb == nil {
 		isCold = true
 		e.nextSandboxID++
-		sb = w.allocateCold(e.nextSandboxID, req.FnID, uint64(req.MemReqMB), nowNs, &e.cfg, e.sched)
+		sb = w.allocateCold(e.nextSandboxID, req.FnID, uint64(req.MemReqMB), nowNs, &e.cfg, e.scheduleEvict)
 		if sb == nil {
 			// Worker OOM: active sandboxes leave insufficient RAM.
 			e.ooms++
@@ -369,7 +390,7 @@ func (e *Engine) handleComplete(ev Event) {
 		panic(fmt.Sprintf("sim: completed sandbox %d missing on worker %d", ev.SandboxID, w.id))
 	}
 
-	// Transition sandbox busy -> idle, schedule TTL expiry, and emit OFFER.
+	// Transition sandbox busy -> idle, schedule TTL expiry, and emit async OFFER event.
 	w.releaseToIdle(sb, nowNs)
 	ttl := w.computeTTL(sb.fnID, ev.TTLScale, &e.cfg)
 	e.pushEvent(Event{
@@ -380,11 +401,12 @@ func (e *Engine) handleComplete(ev Event) {
 		SandboxID:  sb.id,
 		SandboxGen: sb.gen,
 	})
-	e.sched.OnWorkerOffer(scheduler.OfferEvent{
-		WorkerEpoch: w.epoch,
-		TimestampNs: nowNs,
+	e.pushEvent(Event{
+		TimeNs:      nowNs,
+		Kind:        EventOffer,
 		WorkerID:    w.id,
 		FnID:        sb.fnID,
+		WorkerEpoch: w.epoch,
 	})
 
 	// If requests are waiting in the worker's FIFO queue, dispatch the next onto the freed CPU slot.
@@ -409,6 +431,35 @@ func (e *Engine) handleComplete(ev Event) {
 	}
 }
 
+func (e *Engine) scheduleEvict(ev scheduler.EvictEvent) {
+	e.pushEvent(Event{
+		TimeNs:      e.clock.Now(),
+		Kind:        EventEvict,
+		WorkerID:    ev.WorkerID,
+		FnID:        ev.FnID,
+		WorkerEpoch: ev.WorkerEpoch,
+		Forced:      ev.Forced,
+	})
+}
+
+func (e *Engine) handleOffer(ev Event) {
+	e.sched.OnWorkerOffer(scheduler.OfferEvent{
+		WorkerEpoch: ev.WorkerEpoch,
+		TimestampNs: ev.TimeNs,
+		WorkerID:    ev.WorkerID,
+		FnID:        ev.FnID,
+	})
+}
+
+func (e *Engine) handleEvict(ev Event) {
+	e.sched.OnWorkerEvict(scheduler.EvictEvent{
+		WorkerEpoch: ev.WorkerEpoch,
+		WorkerID:    ev.WorkerID,
+		FnID:        ev.FnID,
+		Forced:      ev.Forced,
+	})
+}
+
 func (e *Engine) isStaleTTLExpire(ev Event) bool {
 	w := &e.workers[ev.WorkerID]
 	sb, ok := w.sandboxes[ev.SandboxID]
@@ -421,7 +472,7 @@ func (e *Engine) handleTTLExpire(ev Event) {
 	if !ok || sb.busy || sb.gen != ev.SandboxGen {
 		return
 	}
-	w.evictSandbox(sb, e.clock.Now(), false, e.sched)
+	w.evictSandbox(sb, e.clock.Now(), false, e.scheduleEvict)
 }
 
 func (e *Engine) handleStatusHeartbeat(_ Event) {

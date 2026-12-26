@@ -43,11 +43,12 @@ func (r *iatRing) record(nowNs int64) {
 	r.hasLast = true
 }
 
-// p95Duration returns the 95th-percentile recorded IAT clamped to [minTTL, maxTTL],
-// falling back to baseTTL when fewer than 2 inter-arrival gaps exist.
-func (r *iatRing) p95Duration(baseTTL, minTTL, maxTTL time.Duration) time.Duration {
+// p95Duration returns the raw 95th-percentile recorded IAT, falling back to
+// baseTTL when fewer than 2 inter-arrival gaps exist. Bounds [minTTL, maxTTL]
+// are applied once by computeTTL after scaling by Decision.TTLScale.
+func (r *iatRing) p95Duration(baseTTL time.Duration) time.Duration {
 	if r.count < 2 {
-		return clampDuration(baseTTL, minTTL, maxTTL)
+		return baseTTL
 	}
 	var sorted [iatRingSize]int64
 	n := r.count
@@ -67,7 +68,7 @@ func (r *iatRing) p95Duration(baseTTL, minTTL, maxTTL time.Duration) time.Durati
 	if pIdx >= n {
 		pIdx = n - 1
 	}
-	return clampDuration(time.Duration(sorted[pIdx]), minTTL, maxTTL)
+	return time.Duration(sorted[pIdx])
 }
 
 func clampDuration(d, minD, maxD time.Duration) time.Duration {
@@ -217,7 +218,7 @@ func (w *workerModel) computeTTL(fnID uint32, ttlScale float32, cfg *Config) tim
 	localTTL := cfg.BaseTTL
 	if cfg.AdaptiveTTL {
 		if ring, ok := w.iatByFn[fnID]; ok {
-			localTTL = ring.p95Duration(cfg.BaseTTL, cfg.MinTTL, cfg.MaxTTL)
+			localTTL = ring.p95Duration(cfg.BaseTTL)
 		}
 	}
 	scaleMilli := int64(1000)
@@ -263,7 +264,7 @@ func (w *workerModel) removeIdleFromFnList(sb *sandbox) {
 	for i, cand := range list {
 		if cand.id == sb.id {
 			last := len(list) - 1
-			list[i] = list[last]
+			copy(list[i:], list[i+1:])
 			list[last] = nil
 			if last == 0 {
 				delete(w.idleByFn, sb.fnID)
@@ -331,8 +332,8 @@ func priorityRetentionScore(sb *sandbox, nowNs int64, coldBootFn func(uint32) ti
 	return bootNs / (mem * (1.0 + idleAgeSec))
 }
 
-// evictSandbox removes an idle sandbox, frees its RAM, and emits an EvictEvent.
-func (w *workerModel) evictSandbox(sb *sandbox, nowNs int64, forced bool, sched scheduler.Scheduler) {
+// evictSandbox removes an idle sandbox, frees its RAM, and emits an EVICT via emitEvict.
+func (w *workerModel) evictSandbox(sb *sandbox, nowNs int64, forced bool, emitEvict func(scheduler.EvictEvent)) {
 	w.integrateRAM(nowNs)
 	if nowNs > sb.idleSinceNs {
 		w.idleMemMBSeconds += float64(sb.memMB) * float64(nowNs-sb.idleSinceNs) / 1e9
@@ -351,7 +352,7 @@ func (w *workerModel) evictSandbox(sb *sandbox, nowNs int64, forced bool, sched 
 		w.ttlExpirations++
 	}
 
-	sched.OnWorkerEvict(scheduler.EvictEvent{
+	emitEvict(scheduler.EvictEvent{
 		WorkerEpoch: w.epoch,
 		WorkerID:    w.id,
 		FnID:        sb.fnID,
@@ -368,7 +369,7 @@ func (w *workerModel) allocateCold(
 	memMB uint64,
 	nowNs int64,
 	cfg *Config,
-	sched scheduler.Scheduler,
+	emitEvict func(scheduler.EvictEvent),
 ) *sandbox {
 	if memMB > w.totalRAMMB {
 		w.oomCount++
@@ -383,7 +384,7 @@ func (w *workerModel) allocateCold(
 			w.oomCount++
 			return nil
 		}
-		w.evictSandbox(victim, nowNs, true, sched)
+		w.evictSandbox(victim, nowNs, true, emitEvict)
 	}
 
 	w.integrateRAM(nowNs)

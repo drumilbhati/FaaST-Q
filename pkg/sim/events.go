@@ -10,8 +10,12 @@ const (
 	EventArrival EventKind = iota
 	// EventComplete marks completion of an invocation on a worker CPU slot.
 	EventComplete
+	// EventOffer delivers an asynchronous worker OFFER notification to the scheduler.
+	EventOffer
 	// EventTTLExpire attempts to expire an idle sandbox if its generation still matches.
 	EventTTLExpire
+	// EventEvict delivers an asynchronous worker EVICT notification to the scheduler.
+	EventEvict
 	// EventStatusHeartbeat emits WorkerStatus reports for all workers.
 	EventStatusHeartbeat
 	// EventPeriodicTick invokes an optional periodic callback (e.g. simulated Coach).
@@ -21,16 +25,18 @@ const (
 // Event represents a single scheduled simulation transition ordered strictly by
 // (TimeNs, Seq) ascending for bit-for-bit deterministic replay.
 type Event struct {
-	TimeNs     int64
-	Seq        uint64
-	SandboxID  uint64
-	SandboxGen uint64
-	Request    scheduler.Request
-	WorkerID   uint32
-	FnID       uint32
-	TTLScale   float32
-	IsCold     bool
-	Kind       EventKind
+	TimeNs      int64
+	Seq         uint64
+	SandboxID   uint64
+	SandboxGen  uint64
+	WorkerEpoch uint64
+	Request     scheduler.Request
+	WorkerID    uint32
+	FnID        uint32
+	TTLScale    float32
+	IsCold      bool
+	Forced      bool
+	Kind        EventKind
 }
 
 // eventHeap is a typed binary min-heap over []Event (avoiding container/heap
