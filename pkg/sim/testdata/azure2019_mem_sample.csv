@@ -1,0 +1,6 @@
+HashOwner,HashApp,SampleCount,AverageAllocatedMb,AverageAllocatedMb_pct1,AverageAllocatedMb_pct50,AverageAllocatedMb_pct100
+owner1,app01,1000,118,108,118,128
+owner1,app02,1500,260,210,256,310
+owner2,app03,800,520,480,512,600
+owner2,app04,400,1040,950,1024,1150
+owner3,app05,200,1980,1800,2000,2048
