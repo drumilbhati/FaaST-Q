@@ -74,24 +74,31 @@ Walks through three resilience scenarios under `DD-10`: (A) Coach pod crash and 
 - **Decision:** Strictly decouple per-request dispatch (**The Player**, fast path) from reinforcement learning (**The Coach**, slow path on a `60s` tick with a `5s` / `>25%` delta tripwire).
 - **Rationale:** Running RL inference per invocation adds millisecond overhead and risks OOMs during exploration. Publishing immutable `Playbook` structs via `atomic.Pointer[Playbook]` gives the Player a wait-free single-pointer read per arrival.
 
-### DD-03: Sharded Pull-Based Hot Path (`shards[fnID % K]`) with `noscan` Structs
+### DD-03: Sharded Pull-Based Hot Path (`shards[fnID % K]`), Atomic Scoreboard & Fixed-Point Scoring
 - **Decision:** Partition per-function `[]WarmOffer` binary min-heaps across `K` shards indexed by `fnID % K`, each guarded by a short-held `sync.Mutex`, using pointer-free value structs (`WorkerState`, `WarmOffer`) and integer fixed-point arithmetic (`0 B/op`, `0 allocs/op`).
-- **Rationale:** Eliminates global scheduler lock contention while preserving exact min-heap ordering across `10–500+` workers without heap-allocating lock-free list/tree nodes.
-- **Tradeoff Noted:** Under an extreme single-function hot spot (100% of arrivals hitting one `fnID`), requests for that function serialize on one shard mutex. If `testing.B` benchmarks show single-`fnID` lock contention, the warm queue can be swapped for a lock-free `[W/64]atomic.Uint64` worker bitmask + bit-packed CAS `WorkerState` scoreboard.
+  - **Cross-shard scoreboard synchronization:** Back the shared `workers[]` scoreboard with per-worker atomic slots—bit-packing `(Load uint32, FreeRAMMB uint32)` into a single `atomic.Uint64` alongside `epoch atomic.Uint64` and `totalRAMMB atomic.Uint64`. A single lock-free CAS atomically verifies and reserves `(Load, FreeRAMMB)` across shards with `0 allocs/op`, zero cross-shard lock contention, and zero `-race` hazards.
+  - **Commensurate fixed-point scoring (`scoreWorker`):** Normalize both `Load` and `usedRAMRatio` onto the same `0..1000` integer scale (`loadNorm = min(1000, Load * 1000 / max(1, pb.SpilloverLoadThresh))`) before applying `pb.CPUWeight` and `pb.RAMWeight`, so CPU and RAM weights have genuine comparable authority across all 4 playbooks.
+- **Rationale:** Eliminates global scheduler lock contention while preserving exact min-heap ordering across `10–500+` workers without heap-allocating lock-free list/tree nodes, and prevents double-spending `FreeRAMMB` across concurrent shards.
+- **Tradeoff Noted:** Under an extreme single-function hot spot (100% of arrivals hitting one `fnID`), requests for that function serialize on one shard mutex. If `testing.B` benchmarks show single-`fnID` lock contention, the warm queue can be swapped for a lock-free `[W/64]atomic.Uint64` worker bitmask while keeping the same bit-packed CAS `WorkerState` scoreboard.
 
 ### DD-04: Bounded Lazy Heap Maintenance (Two-Level Invalidation & `PlaybookEpoch`)
 - **Decision:** Never run stop-the-world heap rebuilds on worker evictions, failures, or playbook swaps. Use two-level lazy invalidation alongside bounded re-scoring:
   - **Worker-wide `WorkerEpoch`:** Stored in `WorkerState` and stamped into `WarmOffer`; bumped **only** on worker failure/heartbeat timeout or reconnect resync so dead-worker offers are discarded in `O(1)`.
-  - **Per-`(fnID, workerID)` idle offer count (inside `shards[fnID % K]`):** Incremented on `OnWorkerOffer` and decremented (clamped at `0`) on `OnWorkerEvict` or accepted warm dispatch. `popBestWarm()` lazily discards any offer whose idle count is `0`, ensuring evicting `fnB` on worker `w` never falsely invalidates `fnA`'s warm offer on `w` and supporting multiple warm sandboxes of `fnA` on the same worker.
+  - **Per-`(fnID, workerID)` idle offer count (inside `shards[fnID % K]`):** Incremented on `OnWorkerOffer` and decremented (clamped at `0`) on `OnWorkerEvict` or accepted warm dispatch. `popBestWarm()` lazily discards any offer whose idle count is `0`, ensuring evicting `fnB` on worker `w` never falsely invalidates `fnA`'s warm offer on `w` and supporting multiple warm sandboxes of the same function on one worker.
   - **Bounded `PlaybookEpoch` re-scoring:** Capped at `maxRescoreSteps = 4` lazy re-scores per `OnArrival`.
 - **Rationale:** Amortizes scoring weight shifts across arrivals, eliminates cross-function false cold starts under single-function evictions, and guarantees bounded hot-path tail latency (`~1–5 µs`).
 
-### DD-05: Non-Overridable Hard RAM Guardrail & Predicted Scoreboard
-- **Decision:** Enforce `FreeRAMMB >= memReqMB` and `Load < pb.SpilloverLoadThresh` unconditionally before every warm or cold dispatch. Maintain an in-memory `WorkerState` scoreboard updated immediately on dispatch (reserving `memReqMB` before container boot finishes) and reconciled asynchronously via worker `STATUS` reports.
-- **Rationale:** Directly addresses Hiku's RAM-blind `Load(w)` proxy and reactive eviction, prevents burst herding onto booting workers, and targets `0` worker OOMs regardless of RL exploration.
+### DD-05: Non-Overridable Cold-Path Hard RAM Guardrail & Drift-Bounded Predicted Scoreboard
+- **Decision:**
+  - **Warm path (`popBestWarm`):** Because an idle warm sandbox's `memReqMB` is already counted inside the worker's `UsedRAM` (reusing it allocates `0` additional RAM), `popBestWarm` gates strictly on worker liveness (`offer.WorkerEpoch == w.Epoch && TotalRAMMB > 0`), per-`(fnID, workerID)` idle count `> 0`, and `Load < pb.SpilloverLoadThresh`. Accepted warm dispatches atomically increment `Load` (`+1`) with `0` RAM deduction, avoiding false rejections on warm memory-full workers.
+  - **Cold path (`coldPlacePowerOfK`):** Enforce `FreeRAMMB >= memReqMB` unconditionally via atomic CAS before every cold dispatch, optimistically reserving `memReqMB` and incrementing `Load` before container boot finishes (rejecting with `RejectInsufficientRAM` if no candidate fits).
+  - **Bounded inter-heartbeat drift:** Keep predicted state accurate between periodic `STATUS` heartbeats by saturating-decrementing `Load` (`max(0, Load-1)`) on `OnWorkerOffer` and crediting `EvictEvent.MemMB` (clamped to `TotalRAMMB`) on `OnWorkerEvict`, then reconciling ground truth asynchronously on `OnWorkerStatus`.
+- **Rationale:** Directly addresses Hiku's RAM-blind `Load(w)` proxy and reactive eviction, prevents burst herding onto booting workers and false warm rejections on full warm pools, and targets `0` worker OOMs regardless of RL exploration.
 
 ### DD-06: Constant-Time `Power-of-k` Cold-Start Fallback
-- **Decision:** Replace Hiku's global $O(|W|)$ least-connections scan on cold misses with constant-time Power-of-$k$ random sampling (`pb.ColdK` $\in \{2, 4\}$) + `pb.PackAtLowLoad`, filtered by the Hard RAM Guardrail.
+- **Decision:** Replace Hiku's global $O(|W|)$ least-connections scan on cold misses with constant-time Power-of-$k$ random sampling (`pb.ColdK` $\in \{2, 4\}$) filtered by the Hard RAM Guardrail (`FreeRAMMB >= memReqMB`), using a deterministic wait-free SplitMix64 RNG (`atomic.Uint64` counter) for `0 allocs/op` parallel dispatch.
+  - **`PackAtLowLoad` rule:** When `pb.PackAtLowLoad == true`, prefer eligible candidates with `Load < pb.SpilloverLoadThresh/2` ordered by *higher* `usedRAMRatio` (tight bin-packing to preserve whole-node headroom for large functions); otherwise minimize `scoreWorker`.
+  - **Bounded retry:** Sample up to `2*k` probes (still strictly $O(1)$) if initial random probes hit full or dead workers before returning `RejectInsufficientRAM`.
 - **Rationale:** Keeps cold-start overhead $O(1)$ as clusters scale from `10` to `500+` workers and prevents simultaneous cold bursts from herding onto a single globally least-loaded node.
 
 ### DD-07: Compact `9 × 4` RL State–Action Space & Bounded Playbooks

@@ -356,6 +356,7 @@ func (w *workerModel) evictSandbox(sb *sandbox, nowNs int64, forced bool, emitEv
 		WorkerEpoch: w.epoch,
 		WorkerID:    w.id,
 		FnID:        sb.fnID,
+		MemMB:       uint32(sb.memMB),
 		Forced:      forced,
 	})
 }

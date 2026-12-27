@@ -33,6 +33,7 @@ type Event struct {
 	Request     scheduler.Request
 	WorkerID    uint32
 	FnID        uint32
+	MemMB       uint32
 	TTLScale    float32
 	IsCold      bool
 	Forced      bool

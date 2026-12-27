@@ -122,7 +122,7 @@ func TestZeroValueSemantics(t *testing.T) {
 	}
 
 	var ev scheduler.EvictEvent
-	if ev.Forced || ev.WorkerEpoch != 0 || ev.WorkerID != 0 || ev.FnID != 0 {
+	if ev.Forced || ev.WorkerEpoch != 0 || ev.WorkerID != 0 || ev.FnID != 0 || ev.MemMB != 0 {
 		t.Fatalf("unexpected EvictEvent zero value: %+v", ev)
 	}
 
@@ -189,6 +189,7 @@ func TestSchedulerContractConcurrent(t *testing.T) {
 					WorkerEpoch: uint64(i + 1),
 					WorkerID:    id,
 					FnID:        id,
+					MemMB:       256,
 					Forced:      i%2 == 0,
 				})
 				sched.OnWorkerStatus(scheduler.WorkerStatus{

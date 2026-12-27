@@ -437,6 +437,7 @@ func (e *Engine) scheduleEvict(ev scheduler.EvictEvent) {
 		Kind:        EventEvict,
 		WorkerID:    ev.WorkerID,
 		FnID:        ev.FnID,
+		MemMB:       ev.MemMB,
 		WorkerEpoch: ev.WorkerEpoch,
 		Forced:      ev.Forced,
 	})
@@ -456,6 +457,7 @@ func (e *Engine) handleEvict(ev Event) {
 		WorkerEpoch: ev.WorkerEpoch,
 		WorkerID:    ev.WorkerID,
 		FnID:        ev.FnID,
+		MemMB:       ev.MemMB,
 		Forced:      ev.Forced,
 	})
 }

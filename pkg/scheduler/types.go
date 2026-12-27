@@ -83,11 +83,14 @@ type OfferEvent struct {
 // EvictEvent signals that a worker removed an idle warm sandbox for FnID due to
 // TTL expiration or memory-pressure forced eviction.
 //
-// Pointer-free (noscan).
+// Pointer-free (noscan). MemMB lets the scheduler optimistically credit freed
+// RAM on its predicted scoreboard immediately without waiting for the next
+// periodic STATUS heartbeat.
 type EvictEvent struct {
-	WorkerEpoch uint64 // Worker's incremented monotonic epoch after eviction.
+	WorkerEpoch uint64 // Worker's monotonic state epoch (not bumped on single-fn evictions).
 	WorkerID    uint32 // Worker ID where the sandbox was evicted.
 	FnID        uint32 // Function ID of the evicted sandbox.
+	MemMB       uint32 // Reclaimed sandbox memory footprint in MB.
 	Forced      bool   // True for memory-pressure forced eviction; false for TTL expiration.
 }
 

@@ -41,10 +41,10 @@ These are simple "index cards" holding raw facts. They do not contain any of our
   > *"**Station #3** says: I have a hot pan for **Dish #7 (Pasta)**! (Station version tag: **#12**.)"*
 
 ### 4. `EvictEvent` — A "I Put That Pan Away" Call
-- **What it is:** A note from a station saying it cooled down and cleared away a dish's pan (either because nobody ordered it for a while, or to free up counter space for another dish).
-- **Why we need it:** Stops the host from sending a customer to a pan that isn't actually there anymore.
+- **What it is:** A note from a station saying it cooled down and cleared away a dish's pan (either because nobody ordered it for a while, or to free up counter space for another dish), including how much counter space (`MemMB`) it just freed.
+- **Why we need it:** Stops the host from sending a customer to a pan that isn't actually there anymore, and lets the host immediately credit the freed counter space on its mental tally without waiting for the next check-in.
 - **Example:**
-  > *"**Station #3** says: I put away the pan for **Dish #7 (Pasta)**! (Station version tag: **#13**.)"*
+  > *"**Station #3** says: I put away the pan for **Dish #7 (Pasta)** — freed **256 MB**! (Station version tag stays **#12**; only station crashes bump it.)"*
 
 ### 5. `WorkerStatus` — A Periodic Check-In Sheet
 - **What it is:** An occasional report from a station sharing its *actual* busy count and *actual* free counter space.

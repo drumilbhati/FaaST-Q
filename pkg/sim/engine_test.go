@@ -808,12 +808,13 @@ func TestOfferAndEvictEventsOrder(t *testing.T) {
 		timeNs int64
 		worker uint32
 		fn     uint32
+		memMB  uint32
 		forced bool
 	}{
-		{EventOffer, int64(1 * time.Second), 0, 1, false},
-		{EventEvict, int64(2 * time.Second), 0, 1, true},
-		{EventOffer, int64(3 * time.Second), 0, 2, false},
-		{EventEvict, int64(13 * time.Second), 0, 2, false},
+		{EventOffer, int64(1 * time.Second), 0, 1, 0, false},
+		{EventEvict, int64(2 * time.Second), 0, 1, 512, true},
+		{EventOffer, int64(3 * time.Second), 0, 2, 0, false},
+		{EventEvict, int64(13 * time.Second), 0, 2, 512, false},
 	}
 
 	if len(log) != len(want) {
@@ -821,10 +822,13 @@ func TestOfferAndEvictEventsOrder(t *testing.T) {
 	}
 	for i, w := range want {
 		got := log[i]
-		if got.Kind != w.kind || got.TimeNs != w.timeNs || got.WorkerID != w.worker || got.FnID != w.fn || got.Forced != w.forced {
-			t.Fatalf("event[%d] = {kind:%d t:%v w:%d fn:%d forced:%v}, want {kind:%d t:%v w:%d fn:%d forced:%v}",
-				i, got.Kind, time.Duration(got.TimeNs), got.WorkerID, got.FnID, got.Forced,
-				w.kind, time.Duration(w.timeNs), w.worker, w.fn, w.forced)
+		if got.Kind != w.kind || got.TimeNs != w.timeNs || got.WorkerID != w.worker || got.FnID != w.fn || got.MemMB != w.memMB || got.Forced != w.forced {
+			t.Fatalf("event[%d] = {kind:%d t:%v w:%d fn:%d mem:%d forced:%v}, want {kind:%d t:%v w:%d fn:%d mem:%d forced:%v}",
+				i, got.Kind, time.Duration(got.TimeNs), got.WorkerID, got.FnID, got.MemMB, got.Forced,
+				w.kind, time.Duration(w.timeNs), w.worker, w.fn, w.memMB, w.forced)
 		}
+	}
+	if len(sched.evicts) != 2 || sched.evicts[0].MemMB != 512 || sched.evicts[1].MemMB != 512 {
+		t.Fatalf("expected EvictEvent.MemMB=512 forwarded to scheduler, got %+v", sched.evicts)
 	}
 }
