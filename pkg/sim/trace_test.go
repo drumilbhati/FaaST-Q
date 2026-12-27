@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -532,4 +533,173 @@ func TestRealAzureDatasetEndToEnd(t *testing.T) {
 	t.Logf("real Azure 5m slice: arrivals=%d uniqueFns=%d wsMB=%d workerRAM=%dMB cold=%.1f%% p99=%.1fms ooms=%d",
 		rep1.TotalArrivals, rep1.Meta.UniqueFunctions, rep1.Meta.WorkingSetMB,
 		rep1.Meta.WorkerRAMMB, rep1.ColdStartRatePct, rep1.LatencyP99Ms, rep1.OOMs)
+}
+
+type failAfterHeaderReader struct {
+	prefix string
+	sent   bool
+	err    error
+}
+
+func (f *failAfterHeaderReader) Read(p []byte) (int, error) {
+	if !f.sent {
+		f.sent = true
+		n := copy(p, f.prefix)
+		return n, nil
+	}
+	return 0, f.err
+}
+
+func TestParseAzureReadersPropagateIOError(t *testing.T) {
+	ioErr := errors.New("simulated disk failure")
+
+	r2019 := &failAfterHeaderReader{
+		prefix: "HashOwner,HashApp,SampleCount,AverageAllocatedMb\n",
+		err:    ioErr,
+	}
+	if _, err := ParseAzure2019MemoryDist(r2019); !errors.Is(err, ioErr) {
+		t.Fatalf("ParseAzure2019MemoryDist err = %v, want wrapped %v", err, ioErr)
+	}
+
+	r2021 := &failAfterHeaderReader{
+		prefix: "app,func,end_timestamp,duration\n",
+		err:    ioErr,
+	}
+	if _, err := ParseAzure2021(r2021, nil, AzureTraceOptions{}); !errors.Is(err, ioErr) {
+		t.Fatalf("ParseAzure2021 err = %v, want wrapped %v", err, ioErr)
+	}
+}
+
+func TestParseAzure2021Int64OverflowDropped(t *testing.T) {
+	raw := strings.Join([]string{
+		"app,func,end_timestamp,duration",
+		"appA,fn1,10.500,0.500",          // valid
+		"appA,fn2,1e12,1.0",              // arrSec * 1e9 > MaxInt64 -> dropped
+		"appA,fn3,2e12,1.5e12",           // durSec * 1e9 > MaxInt64 -> dropped
+		"appA,fn4,9223372037.0,0.1",      // arrSec * 1e9 > MaxInt64 -> dropped
+	}, "\n")
+
+	tr, err := ParseAzure2021(strings.NewReader(raw), nil, AzureTraceOptions{MemSeed: 1})
+	if err != nil {
+		t.Fatalf("ParseAzure2021: %v", err)
+	}
+	if len(tr.Requests) != 1 || tr.DroppedRows != 3 {
+		t.Fatalf("got len=%d dropped=%d, want len=1 dropped=3", len(tr.Requests), tr.DroppedRows)
+	}
+	if tr.Requests[0].ArrivalNs < 0 || tr.Requests[0].ExecDuration <= 0 {
+		t.Fatalf("invalid parsed request: %+v", tr.Requests[0])
+	}
+}
+
+func TestZipfAndRegimeRejectNonFiniteParams(t *testing.T) {
+	for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if _, err := GenerateZipfTrace(ZipfConfig{ZipfS: bad}); err == nil {
+			t.Errorf("GenerateZipfTrace accepted ZipfS=%v", bad)
+		}
+		if _, err := GenerateZipfTrace(ZipfConfig{ZipfV: bad}); err == nil {
+			t.Errorf("GenerateZipfTrace accepted ZipfV=%v", bad)
+		}
+		if _, err := GenerateRegimeTrace(RegimeConfig{ZipfS: bad}); err == nil {
+			t.Errorf("GenerateRegimeTrace accepted ZipfS=%v", bad)
+		}
+		if _, err := GenerateRegimeTrace(RegimeConfig{ZipfV: bad}); err == nil {
+			t.Errorf("GenerateRegimeTrace accepted ZipfV=%v", bad)
+		}
+	}
+}
+
+// TestCommittedSampleFixturesDeterministicJSONAndCSV parses the committed tiny
+// (< 20 KB) sample CSV fixtures under testdata/, runs the simulation + metrics
+// pipeline twice with the same seed, and verifies byte-identical JSON and CSV
+// output including all steady-state CSV columns.
+func TestCommittedSampleFixturesDeterministicJSONAndCSV(t *testing.T) {
+	traceFixture := filepath.Join("testdata", "azure2021_sample.csv")
+	memFixture := filepath.Join("testdata", "azure2019_mem_sample.csv")
+
+	var totalFixtureBytes int64
+	for _, p := range []string{traceFixture, memFixture} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("stat fixture %s: %v", p, err)
+		}
+		totalFixtureBytes += fi.Size()
+	}
+	if totalFixtureBytes >= 20*1024 {
+		t.Fatalf("committed fixtures size %d bytes exceeds 20 KB limit", totalFixtureBytes)
+	}
+
+	runFixture := func() ([]byte, []byte) {
+		dist, err := LoadAzure2019MemoryDist(memFixture)
+		if err != nil {
+			t.Fatalf("LoadAzure2019MemoryDist: %v", err)
+		}
+		tr, err := LoadAzure2021(traceFixture, dist, AzureTraceOptions{MemSeed: 42})
+		if err != nil {
+			t.Fatalf("LoadAzure2021: %v", err)
+		}
+		collector := NewMetricsCollector(2 * time.Second)
+		sched := newMockScheduler(0, 1.0, false)
+		eng, err := NewEngine(Config{
+			Workers:        2,
+			WorkerRAMMB:    4096,
+			WorkerCPUs:     4,
+			StatusInterval: time.Second,
+			Seed:           42,
+			OnOutcome:      collector.RecordOutcome,
+		}, sched)
+		if err != nil {
+			t.Fatalf("NewEngine: %v", err)
+		}
+		tr.ScheduleAll(eng)
+		summary := eng.Run()
+		rep := collector.Finalize(RunMetadata{
+			Policy:           "mock",
+			Workload:         "testdata-azure2021",
+			Seed:             42,
+			Workers:          2,
+			WorkerRAMMB:      4096,
+			WorkerCPUs:       4,
+			OversubRatio:     float64(tr.WorkingSetMB) / float64(2*4096),
+			BurstMultiplier:  1.0,
+			WorkingSetMB:     tr.WorkingSetMB,
+			UniqueFunctions:  tr.UniqueFunctions,
+			DroppedTraceRows: tr.DroppedRows,
+		}, summary)
+
+		var jbuf, cbuf bytes.Buffer
+		if err := rep.WriteJSON(&jbuf); err != nil {
+			t.Fatalf("WriteJSON: %v", err)
+		}
+		if err := rep.WriteCSV(&cbuf, true); err != nil {
+			t.Fatalf("WriteCSV: %v", err)
+		}
+		return jbuf.Bytes(), cbuf.Bytes()
+	}
+
+	json1, csv1 := runFixture()
+	json2, csv2 := runFixture()
+
+	if !bytes.Equal(json1, json2) {
+		t.Fatalf("fixture JSON output not byte-identical across runs")
+	}
+	if !bytes.Equal(csv1, csv2) {
+		t.Fatalf("fixture CSV output not byte-identical across runs")
+	}
+
+	rows, err := csv.NewReader(bytes.NewReader(csv1)).ReadAll()
+	if err != nil {
+		t.Fatalf("csv.ReadAll: %v", err)
+	}
+	if len(rows) != 2 || len(rows[0]) != len(CSVHeaders()) || len(rows[1]) != len(CSVHeaders()) {
+		t.Fatalf("unexpected fixture CSV shape: rows=%d cols=%d want=%d", len(rows), len(rows[0]), len(CSVHeaders()))
+	}
+	headerSet := make(map[string]bool, len(rows[0]))
+	for _, h := range rows[0] {
+		headerSet[h] = true
+	}
+	for _, col := range []string{"steady_warm_hits", "steady_cold_starts", "steady_rejected", "steady_ooms"} {
+		if !headerSet[col] {
+			t.Errorf("missing expected steady-state CSV column %q", col)
+		}
+	}
 }

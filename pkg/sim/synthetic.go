@@ -47,14 +47,14 @@ func (c *ZipfConfig) normalize() error {
 	if c.ZipfS == 0 {
 		c.ZipfS = 1.2
 	}
-	if c.ZipfS <= 1.0 {
-		return errors.New("sim: ZipfConfig.ZipfS must be > 1.0")
+	if math.IsNaN(c.ZipfS) || math.IsInf(c.ZipfS, 0) || c.ZipfS <= 1.0 {
+		return errors.New("sim: ZipfConfig.ZipfS must be finite and > 1.0")
 	}
 	if c.ZipfV == 0 {
 		c.ZipfV = 1.0
 	}
-	if c.ZipfV < 1.0 {
-		return errors.New("sim: ZipfConfig.ZipfV must be >= 1.0")
+	if math.IsNaN(c.ZipfV) || math.IsInf(c.ZipfV, 0) || c.ZipfV < 1.0 {
+		return errors.New("sim: ZipfConfig.ZipfV must be finite and >= 1.0")
 	}
 	if c.MinExecDuration <= 0 {
 		c.MinExecDuration = 20 * time.Millisecond
@@ -180,14 +180,14 @@ func (c *RegimeConfig) normalize() error {
 	if c.ZipfS == 0 {
 		c.ZipfS = 1.2
 	}
-	if c.ZipfS <= 1.0 {
-		return errors.New("sim: RegimeConfig.ZipfS must be > 1.0")
+	if math.IsNaN(c.ZipfS) || math.IsInf(c.ZipfS, 0) || c.ZipfS <= 1.0 {
+		return errors.New("sim: RegimeConfig.ZipfS must be finite and > 1.0")
 	}
 	if c.ZipfV == 0 {
 		c.ZipfV = 1.0
 	}
-	if c.ZipfV < 1.0 {
-		return errors.New("sim: RegimeConfig.ZipfV must be >= 1.0")
+	if math.IsNaN(c.ZipfV) || math.IsInf(c.ZipfV, 0) || c.ZipfV < 1.0 {
+		return errors.New("sim: RegimeConfig.ZipfV must be finite and >= 1.0")
 	}
 	if c.MinExecDuration <= 0 {
 		c.MinExecDuration = 20 * time.Millisecond

@@ -135,18 +135,33 @@ extract_rar() {
 require_cmd curl
 mkdir -p "${OUT_DIR}"
 
+STAGE_DIR=""
+cleanup_stage() {
+  if [[ -n "${STAGE_DIR}" && -d "${STAGE_DIR}" ]]; then
+    rm -rf "${STAGE_DIR}"
+  fi
+}
+trap cleanup_stage EXIT
+
 if [[ "${DO_2021}" -eq 1 ]]; then
   target_2021="${OUT_DIR}/${FILE_2021}"
-  if [[ -f "${target_2021}" && "${FORCE}" -eq 0 ]]; then
+  marker_2021="${OUT_DIR}/.azure2021.complete"
+  if [[ -f "${marker_2021}" && -f "${target_2021}" && "${FORCE}" -eq 0 ]]; then
     echo "Already extracted: ${target_2021}"
   else
+    rm -f "${marker_2021}"
     archive_path="${OUT_DIR}/${ARCHIVE_2021}"
     download_file "${URL_2021}" "${archive_path}"
-    extract_rar "${archive_path}" "${OUT_DIR}"
-    if [[ ! -f "${target_2021}" ]]; then
-      echo "Error: expected ${target_2021} after extraction, not found." >&2
+    STAGE_DIR="$(mktemp -d "${OUT_DIR}/.stage-2021-XXXXXX")"
+    extract_rar "${archive_path}" "${STAGE_DIR}"
+    if [[ ! -s "${STAGE_DIR}/${FILE_2021}" ]]; then
+      echo "Error: expected non-empty ${FILE_2021} in staging dir after extraction." >&2
       exit 1
     fi
+    mv -f "${STAGE_DIR}/${FILE_2021}" "${target_2021}"
+    rm -rf "${STAGE_DIR}"
+    STAGE_DIR=""
+    touch "${marker_2021}"
     if [[ "${KEEP_ARCHIVES}" -eq 0 ]]; then
       rm -f "${archive_path}"
     fi
@@ -157,24 +172,37 @@ if [[ "${DO_2019}" -eq 1 ]]; then
   require_cmd tar
   dir_2019="${OUT_DIR}/dataset2019"
   mkdir -p "${dir_2019}"
+  if [[ "${ALL_2019}" -eq 1 ]]; then
+    marker_2019="${dir_2019}/.azure2019_all.complete"
+  else
+    marker_2019="${dir_2019}/.azure2019_mem.complete"
+  fi
 
-  if [[ -f "${dir_2019}/app_memory_percentiles.anon.d01.csv" && "${FORCE}" -eq 0 && "${ALL_2019}" -eq 0 ]]; then
+  if [[ -f "${marker_2019}" && -f "${dir_2019}/app_memory_percentiles.anon.d01.csv" && "${FORCE}" -eq 0 ]]; then
     echo "Already extracted: ${dir_2019}/app_memory_percentiles.anon.d*.csv"
   else
+    rm -f "${marker_2019}"
     archive_path="${OUT_DIR}/${ARCHIVE_2019}"
     download_file "${URL_2019}" "${archive_path}"
+    STAGE_DIR="$(mktemp -d "${OUT_DIR}/.stage-2019-XXXXXX")"
     if [[ "${ALL_2019}" -eq 1 ]]; then
-      echo "Extracting full AzureFunctionsDataset2019 archive into ${dir_2019}..."
-      tar -xJf "${archive_path}" -C "${dir_2019}"
+      echo "Extracting full AzureFunctionsDataset2019 archive into staging dir..."
+      tar -xJf "${archive_path}" -C "${STAGE_DIR}"
     else
-      echo "Extracting app_memory_percentiles.anon.d*.csv into ${dir_2019}..."
-      tar -xJf "${archive_path}" -C "${dir_2019}" --wildcards '*app_memory_percentiles.anon.d*.csv' 2>/dev/null \
-        || tar -xJf "${archive_path}" -C "${dir_2019}" '*app_memory_percentiles.anon.d*.csv'
+      echo "Extracting app_memory_percentiles.anon.d*.csv into staging dir..."
+      tar -xJf "${archive_path}" -C "${STAGE_DIR}" --wildcards '*app_memory_percentiles.anon.d*.csv' 2>/dev/null \
+        || tar -xJf "${archive_path}" -C "${STAGE_DIR}" '*app_memory_percentiles.anon.d*.csv'
     fi
-    if [[ ! -f "${dir_2019}/app_memory_percentiles.anon.d01.csv" ]]; then
-      echo "Error: expected app_memory_percentiles.anon.d01.csv under ${dir_2019}." >&2
-      exit 1
-    fi
+    for day in 01 02 03 04 05 06 07 08 09 10 11 12; do
+      if [[ ! -s "${STAGE_DIR}/app_memory_percentiles.anon.d${day}.csv" ]]; then
+        echo "Error: expected non-empty app_memory_percentiles.anon.d${day}.csv after extraction." >&2
+        exit 1
+      fi
+    done
+    mv -f "${STAGE_DIR}"/* "${dir_2019}/"
+    rm -rf "${STAGE_DIR}"
+    STAGE_DIR=""
+    touch "${marker_2019}"
     if [[ "${KEEP_ARCHIVES}" -eq 0 ]]; then
       rm -f "${archive_path}"
     fi

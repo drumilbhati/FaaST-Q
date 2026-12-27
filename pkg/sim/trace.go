@@ -143,7 +143,11 @@ func parseAzure2019Into(r io.Reader, dist *MemoryDist) error {
 			break
 		}
 		if err != nil {
-			continue
+			var parseErr *csv.ParseError
+			if errors.As(err, &parseErr) {
+				continue
+			}
+			return fmt.Errorf("sim: read Azure 2019 memory CSV: %w", err)
 		}
 		if avgCol >= len(rec) {
 			continue
@@ -298,8 +302,12 @@ func ParseAzure2021(r io.Reader, dist *MemoryDist, opts AzureTraceOptions) (*Tra
 			break
 		}
 		if err != nil {
-			dropped++
-			continue
+			var parseErr *csv.ParseError
+			if errors.As(err, &parseErr) {
+				dropped++
+				continue
+			}
+			return nil, fmt.Errorf("sim: read Azure 2021 trace CSV: %w", err)
 		}
 		if maxCol >= len(rec) {
 			dropped++
@@ -336,8 +344,16 @@ func ParseAzure2021(r io.Reader, dist *MemoryDist, opts AzureTraceOptions) (*Tra
 			continue
 		}
 
-		arrNs := int64(math.Round(arrSec * 1e9))
-		durNs := int64(math.Round(durSec * 1e9))
+		arrScaled := math.Round(arrSec * 1e9)
+		durScaled := math.Round(durSec * 1e9)
+		if math.IsNaN(arrScaled) || math.IsInf(arrScaled, 0) || arrScaled < 0 || arrScaled >= float64(math.MaxInt64) ||
+			math.IsNaN(durScaled) || math.IsInf(durScaled, 0) || durScaled < 0 || durScaled >= float64(math.MaxInt64) {
+			dropped++
+			continue
+		}
+
+		arrNs := int64(arrScaled)
+		durNs := int64(durScaled)
 		if durNs < 1 {
 			durNs = 1
 		}

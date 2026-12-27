@@ -27,6 +27,7 @@ go.work.sum
 # Large trace datasets & archives
 /data/
 *.csv
+!pkg/sim/testdata/*.csv
 *.tar.gz
 *.tar.xz
 *.tgz

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -149,13 +150,19 @@ func run(args []string, stdout, stderr io.Writer) error {
 	fs.StringVar(&format, "format", "", "Output format: json or csv (defaults to extension of --out or json)")
 
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return err
 	}
-	if workers == 0 {
-		return errors.New("--workers must be > 0")
+	if workers == 0 || workers > math.MaxUint32 {
+		return fmt.Errorf("--workers must be in [1, %d]", math.MaxUint32)
 	}
-	if cpus == 0 {
-		return errors.New("--cpus must be > 0")
+	if cpus == 0 || cpus > math.MaxUint32 {
+		return fmt.Errorf("--cpus must be in [1, %d]", math.MaxUint32)
+	}
+	if numFunctions > math.MaxUint32 {
+		return fmt.Errorf("--num-functions must be <= %d", math.MaxUint32)
 	}
 
 	factory, ok := policyRegistry[policy]
@@ -241,16 +248,16 @@ func run(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 
+	if math.IsNaN(burst) || math.IsInf(burst, 0) || burst < 1.0 {
+		return errors.New("--burst must be finite and >= 1.0")
+	}
 	if burst > 1.0 {
 		if err := sim.InjectFlashBurst(tr, int64(burstStart), int64(burstDuration), burst); err != nil {
 			return err
 		}
-	} else if burst < 1.0 {
-		return errors.New("--burst must be >= 1.0")
 	}
 
 	workerRAM := ramMB
-	effectiveOversub := oversub
 	if workerRAM == 0 {
 		if oversub > 0 {
 			workerRAM, err = sim.ComputeWorkerRAMMB(tr.WorkingSetMB, uint32(workers), oversub)
@@ -259,11 +266,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 			}
 		} else {
 			workerRAM = 4096
-			if tr.WorkingSetMB > 0 {
-				effectiveOversub = float64(tr.WorkingSetMB) / float64(uint64(workers)*workerRAM)
-			}
 		}
-	} else if tr.WorkingSetMB > 0 {
+	}
+	var effectiveOversub float64
+	if tr.WorkingSetMB > 0 && workerRAM > 0 {
 		effectiveOversub = float64(tr.WorkingSetMB) / float64(uint64(workers)*workerRAM)
 	}
 
