@@ -41,9 +41,9 @@ The goal is to prevent OOM cascades during traffic spikes and RL exploration (ta
 
 FaaST-Q strictly separates fast-path routing from slow-loop policy learning so adaptation does not degrade dispatch latency or cluster stability.
 
-![FaaST-Q Two-Speed Player–Coach Architecture](docs/design/design.png)
+![FaaST-Q Two-Speed Player–Coach Architecture](docs/design/diagrams/design.png)
 
-*(Editable source: [docs/design/design.drawio](docs/design/design.drawio) • Pull-model diagram & design log: [docs/design/DESIGN_DECISIONS.md](docs/design/DESIGN_DECISIONS.md))*
+*(Editable source: [docs/design/diagrams/design.drawio](docs/design/diagrams/design.drawio) • Pull-model diagram & design log: [docs/design/DESIGN_DECISIONS.md](docs/design/DESIGN_DECISIONS.md))*
 
 ### A. The Player (Fast Path — Sharded Pull-Based Go Dispatcher)
 

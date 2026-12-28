@@ -10,57 +10,57 @@ This document maintains the visual architecture diagrams and key engineering des
 
 Macro cluster flow alongside zoomed-in views of `faastq-scheduler` (fast-path Player + slow-loop RL Coach) and `faastq-worker` (cgroup memory pool, priority evictor, and sandbox pool).
 
-![FaaST-Q Two-Speed Player–Coach Architecture](design.png)
+![FaaST-Q Two-Speed Player–Coach Architecture](diagrams/design.png)
 
-- **Editable draw.io source:** [design.drawio](design.drawio)
+- **Editable draw.io source:** [design.drawio](diagrams/design.drawio)
 
 ### 1.2 Pull-Based Operational Scheduling Model (`F1`, `F4`, `F3` Walkthrough)
 
 Step-by-step operational view contrasting FaaST-Q against static hash tables and Vanilla Hiku (`dequeue` from RAM-aware `[]WarmOffer` min-heaps, `Power-of-k` + `Hard RAM Guardrail` on cold miss `F4`, and async `enqueue` via `OFFER` / `EVICT`).
 
-![FaaST-Q Pull-Based Operational Model](pull_model.png)
+![FaaST-Q Pull-Based Operational Model](diagrams/pull_model.png)
 
-- **Editable draw.io source:** [pull_model.drawio](pull_model.drawio)
+- **Editable draw.io source:** [pull_model.drawio](diagrams/pull_model.drawio)
 
 ### 1.3 Routing Across Core Serverless Scenarios (Uniform, Flash Burst, Tight RAM)
 
 Side-by-side comparison of **Hash-Based (CH-BL)**, **Vanilla Hiku**, and **FaaST-Q** across uniform load, skewed flash bursts (`F3 × 6`), and heterogeneous tight-RAM arrivals (`F4 = 2 GB` when `W1` only has `1 GB` free).
 
-![FaaST-Q Scenarios Comparison](scenarios_comparison.png)
+![FaaST-Q Scenarios Comparison](diagrams/scenarios_comparison.png)
 
-- **Editable draw.io source:** [scenarios_comparison.drawio](scenarios_comparison.drawio)
+- **Editable draw.io source:** [scenarios_comparison.drawio](diagrams/scenarios_comparison.drawio)
 
 ### 1.4 Zero-Allocation Playbook Swap & Bounded Lazy Heap Re-Scoring
 
 Shows how the slow-path RL Coach atomically publishes `Epoch = 2` via `atomic.Pointer[Playbook]` while `popBestWarm()` applies two-level lazy deletion (`WorkerEpoch` + per-`(fnID, workerID)` idle count), enforces the warm spillover load guardrail (`0` RAM deduction on warm reuse), bounds `PlaybookEpoch` re-scoring to `maxRescoreSteps = 4`, and enforces the Hard RAM Guardrail (`FreeRAMMB >= memReqMB`) on the cold Power-of-$k$ path.
 
-![Zero-Allocation Playbook Swap and Lazy Heap Re-Scoring](lazy_heap_swap.png)
+![Zero-Allocation Playbook Swap and Lazy Heap Re-Scoring](diagrams/lazy_heap_swap.png)
 
-- **Editable draw.io source:** [lazy_heap_swap.drawio](lazy_heap_swap.drawio)
+- **Editable draw.io source:** [lazy_heap_swap.drawio](diagrams/lazy_heap_swap.drawio)
 
 ### 1.5 Two-Level Dynamic Keep-Alive TTL & Worker Memory Lifecycle
 
 Illustrates how `faastq-worker` multiplies its local per-function IAT histogram (`localTTL(f)`) by the Coach's `pb.TTLScale` (`0.4×` to `1.5×`) and enforces cgroup memory caps via priority eviction (`OFFER` → TTL / pressure → `EVICT`).
 
-![Two-Level Dynamic Keep-Alive TTL Lifecycle](dynamic_ttl_lifecycle.png)
+![Two-Level Dynamic Keep-Alive TTL Lifecycle](diagrams/dynamic_ttl_lifecycle.png)
 
-- **Editable draw.io source:** [dynamic_ttl_lifecycle.drawio](dynamic_ttl_lifecycle.drawio)
+- **Editable draw.io source:** [dynamic_ttl_lifecycle.drawio](diagrams/dynamic_ttl_lifecycle.drawio)
 
 ### 1.6 Kubernetes Split Deployment (Single Coach Pod + Sharded Player `StatefulSet`)
 
 Shows the Kubernetes control-plane / data-plane split (`DD-10`): an `fnID`-consistent L7 gateway routing arrivals to sharded Player pods (`StatefulSet`), a single auto-restarted Coach pod persisting its 36-cell Q-table to a Kubernetes `ConfigMap` (`< 1 KB` JSON, zero DB), additive `SlowdownHistogram` aggregation, sharded `OFFER`/`EVICT` signaling, and worker-side `REJECT_RAM_FULL` protection.
 
-![FaaST-Q Kubernetes Split Deployment](k8s_split_deployment.png)
+![FaaST-Q Kubernetes Split Deployment](diagrams/k8s_split_deployment.png)
 
-- **Editable draw.io source:** [k8s_split_deployment.drawio](k8s_split_deployment.drawio)
+- **Editable draw.io source:** [k8s_split_deployment.drawio](diagrams/k8s_split_deployment.drawio)
 
 ### 1.7 Kubernetes Fault Tolerance & Recovery Flows
 
 Walks through three resilience scenarios under `DD-10`: (A) Coach pod crash and Kubernetes auto-restart with zero Player dispatch downtime, (B) worker heartbeat timeout lazy cleanup and Player pod restart resync, and (C) concurrent cross-Player cold-start admission protection via worker-side `REJECT_RAM_FULL` NACK + single Power-of-$k$ retry.
 
-![FaaST-Q Kubernetes Fault Tolerance and Recovery Flows](k8s_fault_recovery.png)
+![FaaST-Q Kubernetes Fault Tolerance and Recovery Flows](diagrams/k8s_fault_recovery.png)
 
-- **Editable draw.io source:** [k8s_fault_recovery.drawio](k8s_fault_recovery.drawio)
+- **Editable draw.io source:** [k8s_fault_recovery.drawio](diagrams/k8s_fault_recovery.drawio)
 
 ---
 
