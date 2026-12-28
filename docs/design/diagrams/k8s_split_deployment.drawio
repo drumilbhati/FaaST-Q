@@ -32,7 +32,7 @@
         <mxCell id="t_19" value="Envoy Proxy (L7 Gateway)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=11.0;fontColor=#78350f;fontStyle=1;whiteSpace=wrap;" vertex="1" parent="1">
           <mxGeometry x="60.0" y="212.0" width="208.0" height="18.0" as="geometry" />
         </mxCell>
-        <mxCell id="t_20" value="RING_HASH / MAGLEV (128 vnodes)" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=9.2;fontColor=#4b5563;whiteSpace=wrap;" vertex="1" parent="1">
+        <mxCell id="t_20" value="RING_HASH (128 vnodes) / MAGLEV" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=8.8;fontColor=#4b5563;whiteSpace=wrap;" vertex="1" parent="1">
           <mxGeometry x="56.0" y="232.0" width="216.0" height="18.0" as="geometry" />
         </mxCell>
         <mxCell id="o_21" value="" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#ffffff;strokeColor=#374151;strokeWidth=1.5;fontFamily=Helvetica;fontSize=10.0;fontColor=#0f172a;fontStyle=1;" vertex="1" parent="1">
@@ -587,8 +587,8 @@ boot load" style="html=1;strokeColor=#b45309;strokeWidth=1.4;endArrow=block;endF
             <mxPoint x="958.0" y="162.0" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_165" value="REJECT_RAM
-(retry 1×)" style="html=1;strokeColor=#b91c1c;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;fontFamily=Helvetica;fontSize=8.6;fontColor=#b91c1c;fontStyle=1;labelBackgroundColor=#ffffff;dashed=1;dashPattern=6 4;" edge="1" parent="1">
+        <mxCell id="e_165" value="REJECT_RAM_FULL
+(retry 1×)" style="html=1;strokeColor=#b91c1c;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;fontFamily=Helvetica;fontSize=8.1;fontColor=#b91c1c;fontStyle=1;labelBackgroundColor=#ffffff;dashed=1;dashPattern=6 4;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="958.0" y="232.0" as="sourcePoint" />
             <mxPoint x="848.0" y="232.0" as="targetPoint" />

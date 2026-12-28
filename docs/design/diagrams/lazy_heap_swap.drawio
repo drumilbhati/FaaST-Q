@@ -268,17 +268,17 @@ W3=0 (evicted)  |  W1=1  |  W2=2" style="rounded=1;whiteSpace=wrap;html=1;fillCo
           <mxGeometry x="60.0" y="452.0" width="256.0" height="44.0" as="geometry" />
         </mxCell>
         <mxCell id="d_88" value="1. Alive &amp; Valid?
-WE == w.Epoch
-&amp; idleCount &gt; 0" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.4;fontFamily=Helvetica;fontSize=9.0;fontColor=#991b1b;fontStyle=1;" vertex="1" parent="1">
-          <mxGeometry x="380.0" y="340.0" width="174.0" height="86.0" as="geometry" />
+WE==w.Epoch &amp; TotalRAM&gt;0
+&amp; idleCount &gt; 0" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.4;fontFamily=Helvetica;fontSize=8.3;fontColor=#991b1b;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="372.0" y="336.0" width="192.0" height="94.0" as="geometry" />
         </mxCell>
         <mxCell id="b_89" value="Discard Offer A (O(1))" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#dc2626;strokeWidth=1.2;fontFamily=Helvetica;fontSize=9.0;fontColor=#991b1b;align=center;verticalAlign=middle;fontStyle=1;arcSize=5;absoluteArcSize=1;" vertex="1" parent="1">
-          <mxGeometry x="396.0" y="456.0" width="142.0" height="30.0" as="geometry" />
+          <mxGeometry x="397.0" y="458.0" width="142.0" height="30.0" as="geometry" />
         </mxCell>
         <mxCell id="d_90" value="2. Load OK?
 w.Load &lt;
 SpilloverThresh" style="rhombus;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.4;fontFamily=Helvetica;fontSize=9.0;fontColor=#1e3a8a;fontStyle=1;" vertex="1" parent="1">
-          <mxGeometry x="608.0" y="340.0" width="168.0" height="86.0" as="geometry" />
+          <mxGeometry x="612.0" y="340.0" width="166.0" height="86.0" as="geometry" />
         </mxCell>
         <mxCell id="d_91" value="3. Score Fresh?
 PBEpoch == 2
@@ -309,24 +309,24 @@ or steps == 4" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeCol
         <mxCell id="e_99" value="Pop()" style="html=1;strokeColor=#1f2937;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;fontFamily=Helvetica;fontSize=9.0;fontColor=#1f2937;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="328.0" y="383.0" as="sourcePoint" />
-            <mxPoint x="380.0" y="383.0" as="targetPoint" />
+            <mxPoint x="372.0" y="383.0" as="targetPoint" />
           </mxGeometry>
         </mxCell>
         <mxCell id="e_100" value="no" style="html=1;strokeColor=#b91c1c;strokeWidth=1.3;endArrow=block;endFill=1;endSize=5;rounded=1;fontFamily=Helvetica;fontSize=9.0;fontColor=#b91c1c;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
-            <mxPoint x="467.0" y="426.0" as="sourcePoint" />
-            <mxPoint x="467.0" y="456.0" as="targetPoint" />
+            <mxPoint x="468.0" y="430.0" as="sourcePoint" />
+            <mxPoint x="468.0" y="458.0" as="targetPoint" />
           </mxGeometry>
         </mxCell>
         <mxCell id="e_101" value="yes" style="html=1;strokeColor=#15803d;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;fontFamily=Helvetica;fontSize=9.0;fontColor=#15803d;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
-            <mxPoint x="554.0" y="383.0" as="sourcePoint" />
-            <mxPoint x="608.0" y="383.0" as="targetPoint" />
+            <mxPoint x="564.0" y="383.0" as="sourcePoint" />
+            <mxPoint x="612.0" y="383.0" as="targetPoint" />
           </mxGeometry>
         </mxCell>
         <mxCell id="e_102" value="yes" style="html=1;strokeColor=#15803d;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;fontFamily=Helvetica;fontSize=9.0;fontColor=#15803d;fontStyle=1;labelBackgroundColor=#ffffff;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
-            <mxPoint x="776.0" y="383.0" as="sourcePoint" />
+            <mxPoint x="778.0" y="383.0" as="sourcePoint" />
             <mxPoint x="830.0" y="383.0" as="targetPoint" />
           </mxGeometry>
         </mxCell>
