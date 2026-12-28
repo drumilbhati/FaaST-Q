@@ -48,13 +48,13 @@ Agents should understand *why* each invariant exists before modifying scheduling
    - Sharded pull-based dispatcher (`shards[fnID % K]` with short-held `sync.Mutex`) and a custom `[]WarmOffer` binary min-heap per function shard.
    - **Zero-allocation hot path (`0 B/op`, `0 allocs/op`, target `1–5 µs`):**
      - Keep `WorkerState`, `WarmOffer`, and hot-path slices pointer-free (`noscan`) so GC scan time stays minimal.
-     - Use integer fixed-point arithmetic (`CPUWeight`, `RAMWeight`) in `scoreWorker`—no float math, reflection, map allocations, or interface boxing on the dispatch hot path.
+     - Use integer fixed-point arithmetic (`CPUWeight`, `RAMWeight`, both `Load` and `usedRAMRatio` normalized to `0..1000`) in `scoreWorker`—no float math, reflection, map allocations, or interface boxing on the dispatch hot path.
    - **Lazy heap maintenance:**
-     - Use `WorkerEpoch` for lazy deletion of stale/evicted offers.
+     - Use two-level lazy deletion: `WorkerEpoch` (bumped only on worker crash/timeout/resync) + per-`(fnID, workerID)` idle offer count inside each shard (for single-function evictions).
      - Use `PlaybookEpoch` bounded by `maxRescoreSteps = 4` for amortized lazy re-scoring after playbook swaps. **Never** run stop-the-world heap rebuilds on the hot path.
-   - **Cold fallback:** Constant-time Power-of-k (`pb.ColdK`, `pb.PackAtLowLoad`). **Never** perform global O(|W|) cluster scans in FaaST-Q's cold path (global scans belong only in baseline implementations like Vanilla Hiku or Least-Loaded).
-   - **Predicted telemetry scoreboard (no synchronous scraping):** Update worker predicted CPU/RAM immediately on dispatch (including reserving estimated container RAM on cold starts before container boot completes) and reconcile drift asynchronously via worker `STATUS` reports.
-   - **Hard RAM guardrail (non-overridable):** Reject any candidate worker where `FreeRAMMB < memReqMB` (target: `0` worker OOMs) regardless of active `Playbook` or RL exploration step.
+   - **Cold fallback:** Constant-time Power-of-k (`pb.ColdK`, `pb.PackAtLowLoad`, up to `2*k` bounded probes, wait-free deterministic SplitMix64 RNG). **Never** perform global O(|W|) cluster scans in FaaST-Q's cold path (global scans belong only in baseline implementations like Vanilla Hiku or Least-Loaded).
+   - **Atomic CAS predicted telemetry scoreboard (no synchronous scraping):** Bit-pack `(Load uint32, FreeRAMMB uint32)` per worker in `atomic.Uint64`; update immediately on dispatch (`Load++` on warm hits with `0` RAM deduction; `Load++` + reserve `memReqMB` on cold starts), saturating-decrement `Load` on `OnWorkerOffer`, credit `EvictEvent.MemMB` on `OnWorkerEvict`, and reconcile drift asynchronously via worker `STATUS` reports.
+   - **Hard RAM guardrail (non-overridable):** Reject any **cold-start** candidate worker where `FreeRAMMB < memReqMB` (target: `0` worker OOMs) regardless of active `Playbook` or RL exploration step (warm hits reuse already-resident sandbox RAM and gate on liveness + `Load < pb.SpilloverLoadThresh`).
 
 2. **The Coach (Slow Path — `pkg/coach/`):**
    - Runs in an asynchronous background goroutine (or on simulated clock ticks in `pkg/sim/`) on a `60s` tick with a `5s` poll tripwire waking early on `>25%` jumps in `coldStartRate` or `avgRAMUsage`.

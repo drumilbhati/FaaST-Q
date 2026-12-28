@@ -142,10 +142,10 @@
                 <mxCell id="v_42" value="[]WarmOffer Heap&#10;(epoch lazy re-score)" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#1f2937;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" parent="1" vertex="1">
                     <mxGeometry x="668" y="76" width="126" height="42" as="geometry"/>
                 </mxCell>
-                <mxCell id="v_43" value="Scoreboard&#10;(noscan RAM/Load)" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#1f2937;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" parent="1" vertex="1">
+                <mxCell id="v_43" value="Atomic CAS Scoreboard&#10;(noscan Load|FreeRAM)" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#1f2937;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" parent="1" vertex="1">
                     <mxGeometry x="816" y="76" width="126" height="42" as="geometry"/>
                 </mxCell>
-                <mxCell id="v_44" value="Hard RAM Guardrail&#10;FreeRAM &gt;= memReq" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.5;fontFamily=Helvetica;fontSize=10;fontColor=#991b1b;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" parent="1" vertex="1">
+                <mxCell id="v_44" value="Hard RAM Guardrail&#10;Cold: FreeRAM &gt;= memReq" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.5;fontFamily=Helvetica;fontSize=10;fontColor=#991b1b;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" parent="1" vertex="1">
                     <mxGeometry x="964" y="76" width="142" height="42" as="geometry"/>
                 </mxCell>
                 <mxCell id="v_45" value="DISPATCH&#10;(+ TTLScale)" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#1e3a8a;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" parent="1" vertex="1">

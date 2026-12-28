@@ -56,7 +56,7 @@
         <mxCell id="v_26" value="2. Idle Timer = effectiveTTL(f)&#10;Warm hit reuses sandbox; else expires at TTL" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#0284c7;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
           <mxGeometry x="805" y="156" width="290" height="48" as="geometry" />
         </mxCell>
-        <mxCell id="v_27" value="3. Priority Evictor (or TTL Expiry)&#10;Frees cgroup RAM &amp; sends EVICT (Epoch++)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#991b1b;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+        <mxCell id="v_27" value="3. Priority Evictor (or TTL Expiry)&#10;Frees cgroup RAM &amp; sends EVICT(fnID, MemMB)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#991b1b;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
           <mxGeometry x="805" y="218" width="290" height="48" as="geometry" />
         </mxCell>
         <mxCell id="e_28" value="TTL" style="html=1;strokeColor=#1d4ed8;strokeWidth=1.5;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">

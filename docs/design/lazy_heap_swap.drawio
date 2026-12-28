@@ -62,28 +62,28 @@
         <mxCell id="v_25" value="[]WarmOffer Min-Heap (noscan)" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=10.5;fontColor=#1e40af;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="52" y="262" width="208" height="18" as="geometry" />
         </mxCell>
-        <mxCell id="v_26" value="Offer A: W3 | WEpoch=4 | PBEpoch=1&#10;(stale WEpoch, W3 evicted)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.1;fontFamily=Helvetica;fontSize=9.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=4;" vertex="1" parent="1">
+        <mxCell id="v_26" value="Offer A: W3 | WEpoch=4 | PBEpoch=1&#10;(stale: evicted / idleCount=0)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.1;fontFamily=Helvetica;fontSize=9.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=4;" vertex="1" parent="1">
           <mxGeometry x="56" y="290" width="200" height="38" as="geometry" />
         </mxCell>
         <mxCell id="v_27" value="Offer B: W1 | WEpoch=7 | PBEpoch=1&#10;(stale PlaybookEpoch &lt; 2)" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#d97706;strokeWidth=1.1;fontFamily=Helvetica;fontSize=9.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=4;" vertex="1" parent="1">
           <mxGeometry x="56" y="336" width="200" height="38" as="geometry" />
         </mxCell>
-        <mxCell id="v_28" value="Offer C: W2 | WEpoch=9 | PBEpoch=2&#10;(fresh &amp; FreeRAM &gt;= memReq)" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.1;fontFamily=Helvetica;fontSize=9.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=4;" vertex="1" parent="1">
+        <mxCell id="v_28" value="Offer C: W2 | WEpoch=9 | PBEpoch=2&#10;(fresh &amp; Load &lt; SpilloverThresh)" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.1;fontFamily=Helvetica;fontSize=9.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=4;" vertex="1" parent="1">
           <mxGeometry x="56" y="382" width="200" height="38" as="geometry" />
         </mxCell>
-        <mxCell id="v_29" value="Check 1: WorkerEpoch&#10;offer.WorkerEpoch != w.Epoch?&#10;-&gt; Discard Offer A (lazy delete)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.3;fontFamily=Helvetica;fontSize=10;fontColor=#7f1d1d;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+        <mxCell id="v_29" value="Check 1: Two-Level Lazy Delete&#10;WEpoch != w.Epoch or idleCount==0?&#10;-&gt; Discard Offer A (0-scan delete)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.3;fontFamily=Helvetica;fontSize=10;fontColor=#7f1d1d;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
           <mxGeometry x="316" y="260" width="184" height="72" as="geometry" />
         </mxCell>
-        <mxCell id="v_30" value="Check 2: Hard RAM Guardrail&#10;FreeRAMMB &lt; memReqMB or&#10;Load &gt;= SpilloverLoadThresh?&#10;-&gt; Reject unconditionally" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.6;fontFamily=Helvetica;fontSize=10;fontColor=#991b1b;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+        <mxCell id="v_30" value="Check 2: Spillover Guardrail&#10;Load &gt;= SpilloverLoadThresh?&#10;-&gt; Spill to cold (warm hit uses&#10;0 extra RAM; CAS Load++)" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.6;fontFamily=Helvetica;fontSize=10;fontColor=#991b1b;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
           <mxGeometry x="544" y="260" width="206" height="72" as="geometry" />
         </mxCell>
         <mxCell id="v_31" value="Check 3: PlaybookEpoch &lt; 2&#10;rescored &lt; maxRescoreSteps (4)?&#10;-&gt; Re-score Offer B with Epoch 2&#10;&amp; PushOffer() back into heap" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#d97706;strokeWidth=1.4;fontFamily=Helvetica;fontSize=10;fontColor=#78350f;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
           <mxGeometry x="794" y="260" width="224" height="72" as="geometry" />
         </mxCell>
-        <mxCell id="v_32" value="Cold Miss / Empty Heap:&#10;Fall through to O(1) Power-of-k (pb.ColdK)&#10;Reserve memReqMB on Scoreboard" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#64748b;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+        <mxCell id="v_32" value="Cold Miss / Empty Heap (Hard RAM Guardrail):&#10;O(1) Power-of-k (pb.ColdK) enforces FreeRAM &gt;= memReqMB&#10;Atomic CAS reserves memReqMB + Load++ on Scoreboard" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#64748b;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
           <mxGeometry x="316" y="392" width="340" height="68" as="geometry" />
         </mxCell>
-        <mxCell id="v_33" value="Dispatch Valid Warm Offer (Offer C):&#10;W2 passes epoch + RAM checks -&gt; DISPATCH (+ TTLScale)&#10;Worst-case work per arrival bounded at 4 re-scores" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.5;fontFamily=Helvetica;fontSize=10.5;fontColor=#14532d;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+        <mxCell id="v_33" value="Dispatch Valid Warm Offer (Offer C):&#10;W2 passes liveness + load CAS (+0 RAM) -&gt; DISPATCH (+ TTLScale)&#10;Worst-case work per arrival bounded at 4 re-scores" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.5;fontFamily=Helvetica;fontSize=10.5;fontColor=#14532d;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
           <mxGeometry x="794" y="392" width="340" height="68" as="geometry" />
         </mxCell>
         <mxCell id="e_34" value="PopOffer()" style="html=1;strokeColor=#1e40af;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">

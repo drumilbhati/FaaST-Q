@@ -63,15 +63,15 @@ These are simple "index cards" holding raw facts. They do not contain any of our
   > *"Version **#2**: Keep pans warm **0.4×** (**15s** base). Busyness weight: **3**. Free-space weight: **10**. Peek at **2** stations for cold orders. Don't pack on low load. Overflow at **8** active orders."*
 
 ### 7. `WorkerState` — One Row on the Host's Whiteboard
-- **What it is:** The host's fast, in-memory estimate of one station's current condition: how many orders it's cooking, total counter space, free counter space, and a version number (`WorkerEpoch`) that ticks upward whenever something changes.
-- **Why we need it:** Reading a whiteboard in front of you takes nanoseconds; calling the station over the phone takes milliseconds. Because the host immediately marks down expected space when dispatching a cold order, two sudden orders won't stampede the same station.
+- **What it is:** The host's fast, in-memory estimate of one station's current condition: how many orders it's cooking, total counter space, free counter space, and a station version number (`WorkerEpoch`) that ticks upward only when the station crashes, times out, or reconnects (never when a single dish's pan is put away).
+- **Why we need it:** Reading a whiteboard in front of you takes nanoseconds; calling the station over the phone takes milliseconds. Because `(Load, FreeRAMMB)` is updated atomically with a single compare-and-swap (CAS), two sudden cold orders on different shards can never double-book the same counter space, while warm reuse adds `+1` order with `0` extra counter space.
 - **Example (Row for Station #3):**
-  > *"Cooking: **2 orders**. Space: **3,072 MB free** out of **8,192 MB**. Version tag: **#13**."*
+  > *"Cooking: **2 orders**. Space: **3,072 MB free** out of **8,192 MB**. Station version tag: **#12**."*
 
 ### 8. `WarmOffer` — One Sticky Note in a Dish's Lineup
 - **What it is:** A single sticky note representing one available hot pan for a dish. It records *which* station has it, a *ranking score* (lower = better), the station's version tag when the note was posted, and which game-plan card version calculated that score.
-- **Why we need it:** Those two tiny version tags are clever shortcuts:
-  - If the station's whiteboard version moved ahead (e.g., it put the pan away), the sticky note is **silently tossed** the next time the host picks it up.
+- **Why we need it:** Those two tiny version tags plus a per-dish pan counter are clever shortcuts:
+  - If a single dish's pan was put away, its per-dish pan counter drops to `0` so that note is **silently tossed** without disturbing *other* dishes' hot pans at the same station; if the whole station crashed, its `WorkerEpoch` bumps and every note from that station is tossed in `O(1)`.
   - If the game-plan card changed, the host **re-scores only a handful of notes at a time** (at most **4** per order) instead of pausing the whole kitchen to re-sort everything.
 - **Example:**
   > *"Score: **410** | Station **#3** | Posted at station version **#12** | Scored using game-plan **#2**."*

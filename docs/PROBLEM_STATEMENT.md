@@ -75,8 +75,8 @@ FaaST-Q resolves this by separating **microsecond routing** from **slow-loop pol
 1. **The Player (Fast Path — Sharded Pull-Based Dispatcher):**
    - Shards per-function warm min-heaps (`shards[fnID % K]`) using pointer-free `noscan` value structs (`WorkerState`, `WarmOffer`) to guarantee `0 allocs/op` on `OnArrival`.
    - Reads the current strategy `Playbook` via a single lock-free `atomic.Pointer[Playbook]` load.
-   - Uses `WorkerEpoch` (lazy deletion) and bounded `PlaybookEpoch` re-scoring (`maxRescoreSteps = 4`) so playbook weight updates never trigger stop-the-world heap rebuilds.
-   - Enforces hard deterministic admission guardrails (`FreeRAMMB >= memReqMB` and `Load < SpilloverLoadThresh`) and falls back to constant-time Power-of-$k$ cold placement with immediate predicted-RAM reservation.
+   - Uses two-level lazy deletion (`WorkerEpoch` for worker failures/resyncs + per-`(fnID, workerID)` idle counts for single-function evictions) and bounded `PlaybookEpoch` re-scoring (`maxRescoreSteps = 4`) so evictions and playbook weight updates never trigger stop-the-world heap rebuilds or false cross-function invalidations.
+   - Enforces warm spillover load guardrails (`Load < SpilloverLoadThresh`, `0` additional RAM deduction since warm sandboxes are already resident) and a non-overridable cold-path Hard RAM Guardrail (`FreeRAMMB >= memReqMB` via atomic bit-packed CAS scoreboard) with constant-time Power-of-$k$ cold placement.
 2. **The Coach (Slow Path — Pure-Go In-Process RL):**
    - Runs off the hot path on a `60s` tick with a `5s` tripwire poll (waking early on `>25%` jumps in `coldStartRate` or `avgRAMUsage`, with sample-weighted updates so noisy truncated windows do not corrupt the table).
    - Discretizes cluster telemetry into $9$ compact states ($3\text{ RAM levels} \times 3\text{ traffic regimes}$) and selects among $4$ pre-validated immutable playbooks (`PlaybookWarmFirst`, `PlaybookBalanced`, `PlaybookMemoryTight`, `PlaybookBurstSpread`)—yielding $36$ state-action cells that converge quickly and remain interpretable.
