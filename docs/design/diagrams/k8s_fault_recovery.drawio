@@ -83,16 +83,16 @@
         <mxCell id="v_31" value="" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10.5;fontColor=#111827;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
           <mxGeometry x="646" y="278" width="572" height="126" as="geometry" />
         </mxCell>
-        <mxCell id="v_32" value="B2. Sharded Player Pod Restarts (Automatic Worker Resync)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=10.2;fontColor=#1e40af;fontStyle=1;" vertex="1" parent="1">
-          <mxGeometry x="658" y="284" width="540" height="16" as="geometry" />
+        <mxCell id="v_32" value="B2. Player Pod Crashes / Restarts (Envoy Ring Failover + Worker Diff Replay)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=10.0;fontColor=#1e40af;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="658" y="284" width="548" height="16" as="geometry" />
         </mxCell>
-        <mxCell id="v_33" value="player-1 Restarts&#10;K8s StatefulSet&#10;recreates player-1" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.5;fontColor=#7f1d1d;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+        <mxCell id="v_33" value="player-1 Crashes&#10;Envoy ejects (~1–2s);&#10;128 vnodes spread fnIDs" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#dc2626;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.3;fontColor=#7f1d1d;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
           <mxGeometry x="660" y="310" width="160" height="78" as="geometry" />
         </mxCell>
-        <mxCell id="v_34" value="Workers Reconnect&#10;Epoch++ -&gt; idle OFFERs&#10;then authoritative STATUS" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.5;fontColor=#78350f;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+        <mxCell id="v_34" value="Workers Diff Ring&#10;Replay migrated OFFERs&#10;+ STATUS (&lt;5ms, 0 DB)" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.3;fontColor=#78350f;align=center;verticalAlign=middle;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
           <mxGeometry x="850" y="310" width="168" height="78" as="geometry" />
         </mxCell>
-        <mxCell id="v_35" value="Heaps Rebuilt (~1–2s)&#10;Warm queues &amp; RAM&#10;synced without DB" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.5;fontColor=#14532d;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
+        <mxCell id="v_35" value="0 OOMs &amp; Clean Rejoin&#10;New player-1 warms up&#10;before /readyz -&gt; ring" style="whiteSpace=wrap;html=1;fillColor=#f0fdf4;strokeColor=#15803d;strokeWidth=1.3;fontFamily=Helvetica;fontSize=9.3;fontColor=#14532d;align=center;verticalAlign=middle;fontStyle=1;rounded=1;absoluteArcSize=1;arcSize=6;" vertex="1" parent="1">
           <mxGeometry x="1048" y="310" width="156" height="78" as="geometry" />
         </mxCell>
         <mxCell id="e_36" value="" style="html=1;strokeColor=#b45309;strokeWidth=1.4;endArrow=block;endFill=1;endSize=5;rounded=1;" edge="1" parent="1">
