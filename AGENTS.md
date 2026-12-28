@@ -144,3 +144,23 @@ Before reporting a task complete, run the relevant checks:
 - **Do NOT** allow any playbook or RL exploration action to bypass `FreeRAMMB < memReqMB`.
 - **Do NOT** run per-request RL inference or synchronous worker telemetry scraping on the hot path.
 - **Do NOT** use closed-loop load generation or `time.Now()` inside the discrete-event simulator.
+
+## Review guidelines
+
+When reviewing pull requests for this repository, prioritize architectural correctness, concurrency safety, and hot-path performance invariants over formatting or style nits (which `go vet` and `gofmt` handle):
+
+### P0 — Merge Blockers
+- **Hard RAM Guardrail bypass (`pkg/scheduler/`, `pkg/worker/`):** Flag any cold-start placement path in FaaST-Q (`coldPlacePowerOfK` or worker admission) that can dispatch or start a container when `FreeRAMMB < memReqMB` (or `reservedRAM + memReqMB > RAM_max`), regardless of active `Playbook` or RL exploration state.
+- **Warm-hit RAM deduction bug (`pkg/scheduler/`):** Flag if `popBestWarm()` rejects a valid warm offer based on `FreeRAMMB < memReqMB` or deducts `memReqMB` on a warm hit (warm sandboxes already hold their RAM in `UsedRAM`; only `Load` increments on warm hits).
+- **Data races & cross-shard double-spending (`pkg/scheduler/`, `pkg/coach/`):** Flag any unsynchronized read/write to shared worker scoreboard state across shards, lock-ordering cycles across shard mutexes, or network/I/O/logging/RL work performed while holding a shard mutex. Cold-start RAM reservation must remain atomic via bit-packed `atomic.Uint64` CAS.
+- **Hot-path heap allocations, float math, or `O(|W|)` scans (`pkg/scheduler/`):** Flag any allocation, float arithmetic, reflection, interface boxing, stop-the-world heap rebuild, or `O(|W|)` cluster scan introduced into FaaST-Q's hot dispatch path (`OnArrival`, `scoreWorker`, `warmHeap`). (`O(|W|)` scans are permitted only in static baseline schedulers such as Least-Loaded or Vanilla Hiku.)
+- **Simulator non-determinism or closed-loop load (`pkg/sim/`, `cmd/sim/`):** Flag any use of `time.Now()`, `time.Sleep()`, unsynchronized global RNG, or closed-loop arrival coupling inside simulator logic; arrivals must be strictly open-loop and bit-for-bit reproducible for a given seed.
+- **Non-Go runtime or external DB/ML dependencies:** Flag any Python runtime/scripts, ML inference sidecars, external databases/Redis, or third-party dependencies added to `pkg/scheduler/` or `pkg/coach/` (stdlib-only).
+- **Repo hygiene & Git SHA-256 integrity:** Flag any committed trace datasets (`data/`, `*.csv` outside tiny `<20 KB` test fixtures, `*.tar.gz`, `*.rar`), compiled binaries (`faastq-*`), LaTeX build artifacts, or edits to `.git/config` `objectformat = sha256`.
+
+### P1 — High-Signal Checks
+- **Naming & contract alignment:** Flag any use of `faast-q` instead of `faastq` in Go packages, binaries, module paths, or flags, or any divergence from the unified 4-method `Scheduler` interface (`OnArrival`, `OnWorkerOffer`, `OnWorkerEvict`, `OnWorkerStatus`).
+- **Scoreboard drift & lazy invalidation (`DD-04`):** Verify `OnWorkerOffer` saturating-decrements predicted `Load`, `OnWorkerEvict` credits `EvictEvent.MemMB` (clamped at `TotalRAMMB`) without bumping `WorkerEpoch`, and `WorkerEpoch++` is reserved for worker crash/timeout/resync.
+- **Coach RL update guardrails (`pkg/coach/`):** Verify Coach skips RL updates when window samples `< 30`, down-weights truncated tripwire windows, and never performs per-request RL worker selection.
+- **Documentation constraints:** Flag raw Go code blocks added to `README.md`, broken relative links in `docs/`, or edits that push `BTEP/Reports/Proposal/btep_proposal.tex` over 3 pages.
+- **Tests & benchmarks:** For changes to `pkg/scheduler/`, `pkg/coach/`, `pkg/sim/`, or `pkg/worker/`, check that race-safe unit tests cover edge cases and that hot-path changes keep `0 B/op`, `0 allocs/op` benchmarks intact.
