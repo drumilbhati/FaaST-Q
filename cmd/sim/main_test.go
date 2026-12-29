@@ -147,3 +147,85 @@ func TestCLIValidationAndHelp(t *testing.T) {
 		t.Fatalf("OversubRatio = %.9f, want realized %.9f", rep.Meta.OversubRatio, wantRealized)
 	}
 }
+
+func TestCLIAllStaticBaselinesDeterministic(t *testing.T) {
+	baselines := []string{
+		"ch-bl",
+		"least-loaded",
+		"greedy-packing",
+		"hermod-hybrid",
+		"vanilla-hiku",
+	}
+
+	for _, policy := range baselines {
+		t.Run(policy, func(t *testing.T) {
+			args := []string{
+				"--policy", policy,
+				"--workload", "zipf",
+				"--workers", "6",
+				"--oversub", "1.5",
+				"--num-functions", "24",
+				"--num-requests", "400",
+				"--rps", "80",
+				"--warmup", "1s",
+				"--seed", "2026",
+				"--format", "json",
+			}
+
+			var out1, out2, err1, err2 bytes.Buffer
+			if err := run(args, &out1, &err1); err != nil {
+				t.Fatalf("run 1 (%s) failed: %v (stderr=%s)", policy, err, err1.String())
+			}
+			if err := run(args, &out2, &err2); err != nil {
+				t.Fatalf("run 2 (%s) failed: %v (stderr=%s)", policy, err, err2.String())
+			}
+
+			var rep1, rep2 sim.Report
+			if err := json.Unmarshal(out1.Bytes(), &rep1); err != nil {
+				t.Fatalf("unmarshal rep1: %v", err)
+			}
+			if err := json.Unmarshal(out2.Bytes(), &rep2); err != nil {
+				t.Fatalf("unmarshal rep2: %v", err)
+			}
+			if rep1.Meta.Policy != policy || rep1.TotalArrivals != 400 {
+				t.Fatalf("unexpected metadata/arrivals for %s: %+v", policy, rep1)
+			}
+			if policy == "greedy-packing" && rep1.OOMs != 0 {
+				t.Fatalf("greedy-packing must enforce FreeRAMMB >= memReqMB with 0 OOMs, got %d", rep1.OOMs)
+			}
+
+			// Zero out wall-clock decision-latency fields (the only host-timing
+			// fields recorded by timingScheduler outside pkg/sim), then assert
+			// byte-identical JSON serialization across identical seeds.
+			zeroDecisionTiming := func(r *sim.Report) {
+				r.DecisionP50Ns = 0
+				r.DecisionP99Ns = 0
+				r.DecisionP999Ns = 0
+			}
+			zeroDecisionTiming(&rep1)
+			zeroDecisionTiming(&rep2)
+
+			var norm1, norm2 bytes.Buffer
+			if err := rep1.WriteJSON(&norm1); err != nil {
+				t.Fatalf("WriteJSON rep1: %v", err)
+			}
+			if err := rep2.WriteJSON(&norm2); err != nil {
+				t.Fatalf("WriteJSON rep2: %v", err)
+			}
+			if !bytes.Equal(norm1.Bytes(), norm2.Bytes()) {
+				t.Fatalf("non-deterministic JSON report for %s across identical seeds", policy)
+			}
+
+			var csv1, csv2 bytes.Buffer
+			if err := rep1.WriteCSV(&csv1, true); err != nil {
+				t.Fatalf("WriteCSV rep1: %v", err)
+			}
+			if err := rep2.WriteCSV(&csv2, true); err != nil {
+				t.Fatalf("WriteCSV rep2: %v", err)
+			}
+			if !bytes.Equal(csv1.Bytes(), csv2.Bytes()) {
+				t.Fatalf("non-deterministic CSV report for %s across identical seeds", policy)
+			}
+		})
+	}
+}

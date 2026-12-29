@@ -405,6 +405,18 @@ func TestReactiveEvictionOOMAndGuardrail(t *testing.T) {
 	if !oomOutcomes[0].OOM {
 		t.Fatalf("expected first outcome (t=100ms OOM) to have OOM=true, got %+v", oomOutcomes[0])
 	}
+	// Verify the OOM path reconciled the worker's actual status immediately
+	// (Load=2 active requests, FreeRAMMB=0, t=100ms) without synthesizing an OFFER.
+	if len(schedOOM.status) < 2 {
+		t.Fatalf("expected OOM status reconciliation, got %d status reports", len(schedOOM.status))
+	}
+	oomSt := schedOOM.status[1]
+	if oomSt.TimestampNs != int64(100*time.Millisecond) || oomSt.Load != 2 || oomSt.FreeRAMMB != 0 {
+		t.Fatalf("unexpected OOM reconciled status: %+v", oomSt)
+	}
+	if len(schedOOM.offers) != 2 {
+		t.Fatalf("expected only 2 OFFERs (from the 2 completed requests, none from OOM), got %d", len(schedOOM.offers))
+	}
 
 	// 3) Guardrail-enabled scheduler rejects before dispatch -> 0 OOMs.
 	schedGuard := newMockScheduler(0, 1.0, true)
