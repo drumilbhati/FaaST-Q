@@ -28,6 +28,21 @@ var policyRegistry = map[string]policyFactory{
 	"round-robin": func(workers uint32, _ uint64) scheduler.Scheduler {
 		return &roundRobinScheduler{workers: workers}
 	},
+	"ch-bl": func(workers uint32, seed uint64) scheduler.Scheduler {
+		return scheduler.NewCHBL(workers, seed)
+	},
+	"least-loaded": func(workers uint32, seed uint64) scheduler.Scheduler {
+		return scheduler.NewLeastLoaded(workers, seed)
+	},
+	"greedy-packing": func(workers uint32, seed uint64) scheduler.Scheduler {
+		return scheduler.NewGreedyPacking(workers, seed)
+	},
+	"hermod-hybrid": func(workers uint32, seed uint64) scheduler.Scheduler {
+		return scheduler.NewHermodHybrid(workers, seed)
+	},
+	"vanilla-hiku": func(workers uint32, seed uint64) scheduler.Scheduler {
+		return scheduler.NewVanillaHiku(workers, seed)
+	},
 }
 
 // roundRobinScheduler is a minimal deterministic smoke-test policy bundled in
