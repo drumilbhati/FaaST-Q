@@ -225,6 +225,31 @@ func TestGreedyPackingBestFitAndHardRAMGuardrail(t *testing.T) {
 	if dAfterEvict.Rejected || dAfterEvict.WorkerID != 3 {
 		t.Fatalf("expected worker 3 to fit 2048 MB after EVICT RAM credit, got %+v", dAfterEvict)
 	}
+
+	// Idle sandbox reuse on Greedy Packing: eligibility still requires FreeRAMMB >= MemReqMB,
+	// but landing on a worker with an advertised idle sandbox for fnID consumes the offer and
+	// deducts 0 additional RAM so subsequent arrivals still fit before the next STATUS heartbeat.
+	s3 := scheduler.NewGreedyPacking(2, 42)
+	s3.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 0, TotalRAMMB: 1024, FreeRAMMB: 512, Load: 0})
+	s3.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 1, TotalRAMMB: 1024, FreeRAMMB: 0, Load: 0})
+	s3.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 10, TimestampNs: 1})
+
+	// Best-fit selects worker 0 (fits 512 MB); consumes its warm offer -> IsWarm=true, FreeRAMMB stays 512 MB.
+	dw := s3.OnArrival(scheduler.Request{FnID: 10, MemReqMB: 512})
+	if dw.Rejected || !dw.IsWarm || dw.WorkerID != 0 {
+		t.Fatalf("expected warm reuse on best-fit worker 0, got %+v", dw)
+	}
+	// A different 512 MB function must still fit on worker 0 (since warm reuse did not deduct 512 MB).
+	dc := s3.OnArrival(scheduler.Request{FnID: 11, MemReqMB: 512})
+	if dc.Rejected || dc.IsWarm || dc.WorkerID != 0 {
+		t.Fatalf("expected cold dispatch of fn 11 on worker 0 (512 MB still free), got %+v", dc)
+	}
+	// Now worker 0 has 0 MB free -> even if another warm offer exists, eligibility rejects FreeRAMMB < MemReqMB.
+	s3.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 10, TimestampNs: 2})
+	dr := s3.OnArrival(scheduler.Request{FnID: 10, MemReqMB: 512})
+	if !dr.Rejected || dr.Reason != scheduler.RejectInsufficientRAM {
+		t.Fatalf("expected GreedyPacking best-fit eligibility to reject when FreeRAMMB=0 < 512, got %+v", dr)
+	}
 }
 
 func TestHermodHybridWarmAffinityAndSpillover(t *testing.T) {
@@ -295,6 +320,27 @@ func TestHermodHybridWarmAffinityAndSpillover(t *testing.T) {
 	d3 := s.OnArrival(scheduler.Request{FnID: fnID, MemReqMB: 256})
 	if d3.Rejected || d3.IsWarm {
 		t.Fatalf("expected cold miss after evicting last warm offer, got %+v", d3)
+	}
+
+	// Global least-loaded fallback selecting a worker that still has a warm offer
+	// (when all workers are >= T_high) must consume that warm offer once and
+	// record a warm dispatch without leaking the offer to a subsequent arrival.
+	sFall := scheduler.NewHermodHybridWithThreshold(2, scheduler.DefaultHashRingVNodes, 8, 42)
+	sFall.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 0, TotalRAMMB: 4096, FreeRAMMB: 512, Load: 9})
+	sFall.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 1, TotalRAMMB: 4096, FreeRAMMB: 512, Load: 12})
+	sFall.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 55, TimestampNs: 10})
+	// Re-assert loads >= T_high=8 so Step 1 skips worker 0 and Step 2 least-loaded picks worker 0 (Load=9 < 12).
+	sFall.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 0, TotalRAMMB: 4096, FreeRAMMB: 512, Load: 9})
+	sFall.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 1, TotalRAMMB: 4096, FreeRAMMB: 512, Load: 12})
+
+	df1 := sFall.OnArrival(scheduler.Request{FnID: 55, MemReqMB: 256})
+	if df1.Rejected || !df1.IsWarm || df1.WorkerID != 0 {
+		t.Fatalf("expected fallback onto worker 0 to consume warm offer (IsWarm=true), got %+v", df1)
+	}
+	// Second arrival with worker 0 still least-loaded (Load=10 < 12) must be cold (offer consumed once).
+	df2 := sFall.OnArrival(scheduler.Request{FnID: 55, MemReqMB: 256})
+	if df2.Rejected || df2.IsWarm || df2.WorkerID != 0 {
+		t.Fatalf("expected second fallback arrival on worker 0 to be cold (offer already consumed), got %+v", df2)
 	}
 }
 
@@ -373,9 +419,16 @@ func TestScoreboardBoundedInterHeartbeatDrift(t *testing.T) {
 	ll.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 1, TimestampNs: 1})
 	ll.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 1, TimestampNs: 2})
 
-	// Dispatch to worker 0 or 1, then complete it via OFFER, then dispatch again;
-	// if worker 1 receives load=1 while worker 0 stays at 0 (after completion),
-	// worker 0 must be chosen next without needing a STATUS heartbeat.
+	// Verify saturation before overwriting worker 0's load: set only worker 1 to
+	// Load=1 so the next arrival must select worker 0 (Load=0, not wrapped).
+	ll.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 1, TotalRAMMB: 4096, FreeRAMMB: 4096, Load: 1})
+	decSat := ll.OnArrival(scheduler.Request{FnID: 1, MemReqMB: 256})
+	if decSat.Rejected || decSat.WorkerID != 0 {
+		t.Fatalf("expected worker 0 after extra OFFERs saturated at Load=0, got %+v", decSat)
+	}
+
+	// Reset both workers to Load=1, then complete one request on worker 0 via
+	// OFFER so predicted Load(0) drops to 0 without waiting for a STATUS heartbeat.
 	ll.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 0, TotalRAMMB: 4096, FreeRAMMB: 4096, Load: 1})
 	ll.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 1, TotalRAMMB: 4096, FreeRAMMB: 4096, Load: 1})
 

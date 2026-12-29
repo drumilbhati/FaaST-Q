@@ -401,17 +401,80 @@ func (s *LeastLoadedScheduler) OnArrival(req Request) Decision {
 // 3. Greedy Packing (RAM-Aware Best-Fit Bin-Packing with Admission Guardrail)
 // ---------------------------------------------------------------------------
 
+// warmTracker tracks advertised idle sandbox counts per (fnID, workerID).
+type warmTracker struct {
+	counts map[uint32]map[uint32]uint32
+}
+
+func newWarmTracker() warmTracker {
+	return warmTracker{counts: make(map[uint32]map[uint32]uint32)}
+}
+
+func (t *warmTracker) add(fnID, workerID uint32) {
+	perWorker := t.counts[fnID]
+	if perWorker == nil {
+		perWorker = make(map[uint32]uint32)
+		t.counts[fnID] = perWorker
+	}
+	perWorker[workerID]++
+}
+
+func (t *warmTracker) consume(fnID, workerID uint32) bool {
+	perWorker := t.counts[fnID]
+	if perWorker == nil || perWorker[workerID] == 0 {
+		return false
+	}
+	if perWorker[workerID] == 1 {
+		delete(perWorker, workerID)
+		if len(perWorker) == 0 {
+			delete(t.counts, fnID)
+		}
+	} else {
+		perWorker[workerID]--
+	}
+	return true
+}
+
 // GreedyPackingScheduler implements the RAM-aware best-fit bin-packing baseline
 // per docs/EVALUATION_METHODOLOGY.md §2.3.
 type GreedyPackingScheduler struct {
 	baselineCore
+	warm warmTracker
 }
 
 // NewGreedyPacking constructs a Greedy Packing baseline scheduler.
 func NewGreedyPacking(workers uint32, seed uint64) *GreedyPackingScheduler {
 	return &GreedyPackingScheduler{
 		baselineCore: newBaselineCore(workers, seed),
+		warm:         newWarmTracker(),
 	}
+}
+
+// OnWorkerOffer decrements predicted Load(w) and records the idle sandbox so
+// best-fit dispatches that land on an existing warm sandbox do not double-deduct
+// FreeRAMMB on the predicted scoreboard.
+func (s *GreedyPackingScheduler) OnWorkerOffer(ev OfferEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if int(ev.WorkerID) >= len(s.workers) {
+		return
+	}
+	s.decrementLoadLocked(ev.WorkerID)
+	s.warm.add(ev.FnID, ev.WorkerID)
+}
+
+// OnWorkerEvict credits EvictEvent.MemMB and removes one idle sandbox record
+// for (ev.FnID, ev.WorkerID).
+func (s *GreedyPackingScheduler) OnWorkerEvict(ev EvictEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if int(ev.WorkerID) >= len(s.workers) {
+		return
+	}
+	s.creditEvictRAMLocked(ev.WorkerID, ev.MemMB)
+	s.warm.consume(ev.FnID, ev.WorkerID)
 }
 
 // OnArrival filters workers satisfying FreeRAMMB >= req.MemReqMB (returning
@@ -460,6 +523,15 @@ func (s *GreedyPackingScheduler) OnArrival(req Request) Decision {
 		}
 	}
 
+	if s.warm.consume(req.FnID, chosen) {
+		s.recordWarmDispatchLocked(chosen)
+		return Decision{
+			WorkerID: chosen,
+			TTLScale: DefaultBaselineTTLScale,
+			IsWarm:   true,
+		}
+	}
+
 	s.recordColdDispatchLocked(chosen, req.MemReqMB)
 	return Decision{
 		WorkerID: chosen,
@@ -476,11 +548,11 @@ func (s *GreedyPackingScheduler) OnArrival(req Request) Decision {
 // docs/EVALUATION_METHODOLOGY.md §2.4.
 type HermodHybridScheduler struct {
 	baselineCore
-	ring      consistentRing
-	tHigh     uint32
-	warmCount map[uint32]map[uint32]uint32 // fnID -> workerID -> idle sandbox count
-	seenGen   []uint32
-	walkGen   uint32
+	ring    consistentRing
+	tHigh   uint32
+	warm    warmTracker
+	seenGen []uint32
+	walkGen uint32
 }
 
 // NewHermodHybrid constructs a Hermod-style Hybrid baseline with default
@@ -502,7 +574,7 @@ func NewHermodHybridWithThreshold(workers uint32, vnodes int, tHigh uint32, seed
 		baselineCore: newBaselineCore(workers, seed),
 		ring:         newConsistentRing(workers, vnodes),
 		tHigh:        tHigh,
-		warmCount:    make(map[uint32]map[uint32]uint32),
+		warm:         newWarmTracker(),
 		seenGen:      make([]uint32, workers),
 	}
 }
@@ -517,12 +589,7 @@ func (s *HermodHybridScheduler) OnWorkerOffer(ev OfferEvent) {
 		return
 	}
 	s.decrementLoadLocked(ev.WorkerID)
-	perWorker := s.warmCount[ev.FnID]
-	if perWorker == nil {
-		perWorker = make(map[uint32]uint32)
-		s.warmCount[ev.FnID] = perWorker
-	}
-	perWorker[ev.WorkerID]++
+	s.warm.add(ev.FnID, ev.WorkerID)
 }
 
 // OnWorkerEvict credits EvictEvent.MemMB and removes one advertised idle warm
@@ -535,22 +602,7 @@ func (s *HermodHybridScheduler) OnWorkerEvict(ev EvictEvent) {
 		return
 	}
 	s.creditEvictRAMLocked(ev.WorkerID, ev.MemMB)
-	s.decrementWarmLocked(ev.FnID, ev.WorkerID)
-}
-
-func (s *HermodHybridScheduler) decrementWarmLocked(fnID, workerID uint32) {
-	perWorker := s.warmCount[fnID]
-	if perWorker == nil {
-		return
-	}
-	if cnt := perWorker[workerID]; cnt <= 1 {
-		delete(perWorker, workerID)
-		if len(perWorker) == 0 {
-			delete(s.warmCount, fnID)
-		}
-	} else {
-		perWorker[workerID] = cnt - 1
-	}
+	s.warm.consume(ev.FnID, ev.WorkerID)
 }
 
 // OnArrival scans the deterministic hash-ring affinity ordering aff(fnID) for
@@ -564,7 +616,7 @@ func (s *HermodHybridScheduler) OnArrival(req Request) Decision {
 		return dec
 	}
 
-	if perWorker := s.warmCount[req.FnID]; len(perWorker) > 0 {
+	if perWorker := s.warm.counts[req.FnID]; len(perWorker) > 0 {
 		s.walkGen++
 		if s.walkGen == 0 {
 			clear(s.seenGen)
@@ -596,7 +648,7 @@ func (s *HermodHybridScheduler) OnArrival(req Request) Decision {
 			}
 			warmChecked++
 			if s.workers[wID].load < s.tHigh {
-				s.decrementWarmLocked(req.FnID, wID)
+				s.warm.consume(req.FnID, wID)
 				s.recordWarmDispatchLocked(wID)
 				return Decision{
 					WorkerID: wID,
@@ -608,6 +660,15 @@ func (s *HermodHybridScheduler) OnArrival(req Request) Decision {
 	}
 
 	chosen := s.pickLeastLoadedLocked()
+	if s.warm.consume(req.FnID, chosen) {
+		s.recordWarmDispatchLocked(chosen)
+		return Decision{
+			WorkerID: chosen,
+			TTLScale: DefaultBaselineTTLScale,
+			IsWarm:   true,
+		}
+	}
+
 	s.recordColdDispatchLocked(chosen, req.MemReqMB)
 	return Decision{
 		WorkerID: chosen,

@@ -320,8 +320,12 @@ func (e *Engine) handleArrival(ev Event) {
 		e.nextSandboxID++
 		sb = w.allocateCold(e.nextSandboxID, req.FnID, uint64(req.MemReqMB), nowNs, &e.cfg, e.scheduleEvict)
 		if sb == nil {
-			// Worker OOM: active sandboxes leave insufficient RAM.
+			// Worker OOM: active sandboxes leave insufficient RAM. Reconcile
+			// the worker's actual status immediately so predicted Load and
+			// FreeRAMMB do not retain phantom drift for the dropped dispatch
+			// (do not synthesize an OFFER since no idle sandbox was created).
 			e.ooms++
+			e.sched.OnWorkerStatus(w.status(nowNs))
 			e.emitOutcome(RequestOutcome{
 				ArrivalNs:    req.ArrivalNs,
 				CompletionNs: nowNs,
