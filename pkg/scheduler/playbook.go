@@ -181,27 +181,7 @@ func ScoreWorker(w WorkerState, pb *Playbook) uint32 {
 		loadNorm = scoreScale
 	}
 
-	var usedRAMRatio uint64
-	if w.TotalRAMMB == 0 {
-		// Unhealthy or uninitialized worker has no usable RAM headroom.
-		usedRAMRatio = scoreScale
-	} else if w.FreeRAMMB < w.TotalRAMMB {
-		usedRAMMB := w.TotalRAMMB - w.FreeRAMMB
-		if usedRAMMB <= math.MaxUint64/scoreScale {
-			usedRAMRatio = (usedRAMMB * scoreScale) / w.TotalRAMMB
-		} else {
-			// Overflow-safe integer scaling for extreme uint64 values.
-			scaledTotal := w.TotalRAMMB / scoreScale
-			if scaledTotal == 0 {
-				usedRAMRatio = scoreScale
-			} else {
-				usedRAMRatio = usedRAMMB / scaledTotal
-				if usedRAMRatio > scoreScale {
-					usedRAMRatio = scoreScale
-				}
-			}
-		}
-	}
+	usedRAMRatio := usedRAMRatioFixed(w.TotalRAMMB, w.FreeRAMMB)
 
 	// Both terms are <= MaxUint32 * 1000 (~4.29e12), so their sum never overflows uint64.
 	score := uint64(pb.CPUWeight)*loadNorm + uint64(pb.RAMWeight)*usedRAMRatio
@@ -209,6 +189,32 @@ func ScoreWorker(w WorkerState, pb *Playbook) uint32 {
 		return math.MaxUint32
 	}
 	return uint32(score)
+}
+
+// usedRAMRatioFixed computes used RAM utilization on an integer 0..1000 scale
+// with zero floating-point operations, zero underflow, and zero overflow.
+func usedRAMRatioFixed(totalRAMMB, freeRAMMB uint64) uint64 {
+	if totalRAMMB == 0 {
+		// Unhealthy or uninitialized worker has no usable RAM headroom.
+		return scoreScale
+	}
+	if freeRAMMB >= totalRAMMB {
+		return 0
+	}
+	usedRAMMB := totalRAMMB - freeRAMMB
+	if usedRAMMB <= math.MaxUint64/scoreScale {
+		return (usedRAMMB * scoreScale) / totalRAMMB
+	}
+	// Overflow-safe integer scaling for extreme uint64 values.
+	scaledTotal := totalRAMMB / scoreScale
+	if scaledTotal == 0 {
+		return scoreScale
+	}
+	ratio := usedRAMMB / scaledTotal
+	if ratio > scoreScale {
+		return scoreScale
+	}
+	return ratio
 }
 
 // scoreWorker is the package-internal alias matching FaaST-Q design docs and
