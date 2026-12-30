@@ -178,6 +178,23 @@ To expose the failure modes masked by unstressed benchmarks (`5 × 16 GB` VMs, 4
 - Raw trace archives (`*.csv`, `*.tar.gz`, `*.zip`) must remain **untracked** and outside git history.
 - Unit/CI tests use compact deterministic synthetic traces generated in Go (seeded) or tiny fixture snippets.
 
+### 3.5 Playbook Preset Calibration & Sensitivity Ablation
+
+Because FaaST-Q's 4 `Playbook` presets (`DefaultPlaybooks` in `pkg/scheduler/playbook.go`) combine literature-grounded mechanisms (Power-of-$k$ from Mitzenmacher TPDS '01, low-load packing + core-proportional spillover from Hermod SoCC '22, and dynamic keep-alive scaling from Shahrad et al. ATC '20 / FaasCache ASPLOS '21) with heuristic initial constants, their exact values are empirically backed via a **disjoint calibration-vs-evaluation protocol**:
+
+1. **Disjoint Trace Split (No Overfitting):**
+   - **Calibration window:** Held-out early slice of `AzureFunctionsInvocationTrace2021` (e.g., Days 1–2) paired with `AzureFunctionsDataset2019` memory tiers.
+   - **Evaluation window:** Strictly disjoint later slice (e.g., Days 3–7) plus synthetic flash-crowd bursts (`5×–20×`) and oversubscription sweeps (`1.5×–3.0×`), used for all reported 9-policy comparisons.
+2. **Regime-Specific Parameter Sweep (via `PlaybookStore.SwapCustom`):**
+   - Across the 4 target operating regimes (`Low RAM Steady`, `Moderate Mixed`, `2.0× RAM Oversubscription`, `10× Flash Burst`), sweep:
+     - `TTLScale` $\in \{0.3, 0.4, 0.6, 0.8, 1.0, 1.5, 2.0\}$
+     - `CPUWeight : RAMWeight` $\in \{10:1, 4:1, 5:5, 3:10, 1:10\}$
+     - `ColdK` $\in \{2, 4, 8\}$
+     - `SpilloverLoadThresh` $\in \{1\times C_w, 2\times C_w, 3\times C_w\}$
+   - Validate (or refine) each preset against the empirical Pareto frontier of `p99Slowdown`, `ColdStartRate`, and `AdmissionRejectRate` in its target regime, and report the calibration table in the final evaluation.
+3. **Sensitivity / Robustness Ablation (`±25%` Perturbation):**
+   - Perturb numeric Playbook constants (`TTLScale`, weight ratios, `SpilloverLoadThresh`) by `±25%` on the disjoint evaluation window and verify that FaaST-Q's Coach maintains stable composite reward and `0` OOMs—demonstrating that gains come from the two-speed Player–Coach architecture rather than fragile hand-tuning.
+
 ---
 
 ## 4. Required Metric Formulas
