@@ -405,24 +405,268 @@ func TestPlayerConcurrentRaceStress(t *testing.T) {
 					})
 				}
 				if i%3 == 0 {
+					ws, _ := p.WorkerSnapshot(wID)
 					p.OnWorkerEvict(scheduler.EvictEvent{
-						WorkerID: wID,
-						FnID:     fnID,
-						MemMB:    256,
+						WorkerEpoch: ws.Epoch,
+						EvictSeq:    uint64(i + 1),
+						WorkerID:    wID,
+						FnID:        fnID,
+						MemMB:       256,
 					})
 				}
 				if i%15 == 0 {
 					p.OnWorkerStatus(scheduler.WorkerStatus{
-						WorkerID:   wID,
-						TotalRAMMB: 4096,
-						FreeRAMMB:  2048,
-						Load:       uint32(i % 4),
+						WorkerID:    wID,
+						TotalRAMMB:  4096,
+						FreeRAMMB:   2048,
+						TimestampNs: int64(i),
+						EvictSeq:    uint64(i + 1),
+						Load:        uint32(i % 4),
 					})
+				}
+				if i%50 == 49 && gid == 0 {
+					p.BumpWorkerEpoch(wID)
 				}
 			}
 		}(g)
 	}
 	wg.Wait()
+}
+
+func TestPlayerStaleOfferAndEvictEpochValidation(t *testing.T) {
+	p := scheduler.NewFaaSTQStatic(1, 42)
+	p.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 0, TotalRAMMB: 1024, FreeRAMMB: 0, Load: 0})
+
+	// Epoch 0: worker 0 advertises 1 warm sandbox of fn 10.
+	p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 10, WorkerEpoch: 0, TimestampNs: 1})
+
+	// Worker reconnects -> Epoch 1 with Load=2, FreeRAMMB=0.
+	ep1 := p.BumpWorkerEpoch(0)
+	if ep1 != 1 {
+		t.Fatalf("BumpWorkerEpoch = %d, want 1", ep1)
+	}
+	p.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 0, TotalRAMMB: 1024, FreeRAMMB: 0, Load: 2})
+
+	// Stale Epoch-0 OFFER MUST NOT decrement Epoch-1 Load!
+	p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 10, WorkerEpoch: 0, TimestampNs: 2})
+	ws, _ := p.WorkerSnapshot(0)
+	if ws.Load != 2 {
+		t.Fatalf("stale Epoch-0 OFFER decremented Epoch-1 Load to %d, want 2", ws.Load)
+	}
+
+	// Epoch-1 OFFER decrements Load 2 -> 1 and registers 1 warm offer for fn 10.
+	p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 10, WorkerEpoch: ep1, TimestampNs: 3})
+	ws, _ = p.WorkerSnapshot(0)
+	if ws.Load != 1 {
+		t.Fatalf("Epoch-1 OFFER Load = %d, want 1", ws.Load)
+	}
+
+	// Stale Epoch-0 EVICT MUST NOT credit RAM or decrement Epoch-1's idle count!
+	p.OnWorkerEvict(scheduler.EvictEvent{WorkerEpoch: 0, WorkerID: 0, FnID: 10, MemMB: 512})
+	ws, _ = p.WorkerSnapshot(0)
+	if ws.FreeRAMMB != 0 {
+		t.Fatalf("stale Epoch-0 EVICT credited RAM to %d, want 0", ws.FreeRAMMB)
+	}
+
+	// Epoch-1's warm offer MUST still be intact and reusable (and stale Epoch-0
+	// heap entry is lazily discarded without decrementing Epoch-1's idle count).
+	dec := p.OnArrival(scheduler.Request{FnID: 10, MemReqMB: 256})
+	if dec.Rejected || !dec.IsWarm || dec.WorkerID != 0 {
+		t.Fatalf("expected Epoch-1 warm offer to survive stale Epoch-0 EVICT, got %+v", dec)
+	}
+
+	// After consuming Epoch-1's single offer, no further warm offer remains.
+	dec2 := p.OnArrival(scheduler.Request{FnID: 10, MemReqMB: 256})
+	if !dec2.Rejected {
+		t.Fatalf("expected no remaining warm offers after consuming Epoch-1 offer, got %+v", dec2)
+	}
+}
+
+func TestPlayerEpochScopedIdleCountResetsAcrossEpochChange(t *testing.T) {
+	p := scheduler.NewFaaSTQStatic(1, 42)
+	p.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 0, TotalRAMMB: 1024, FreeRAMMB: 0, Load: 0})
+
+	// Epoch 0: 2 warm offers for fn 10.
+	p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 10, WorkerEpoch: 0, TimestampNs: 1})
+	p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 10, WorkerEpoch: 0, TimestampNs: 2})
+
+	// BumpWorkerEpoch (no shard scan!) -> Epoch 1.
+	ep1 := p.BumpWorkerEpoch(0)
+
+	// Epoch 1: 1 new warm offer for fn 10 (idleCount MUST reset to 1, NOT 3).
+	p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 10, WorkerEpoch: ep1, TimestampNs: 3})
+
+	// Epoch 1: evict that 1 sandbox -> idleCount MUST drop to 0 (NOT 2).
+	p.OnWorkerEvict(scheduler.EvictEvent{WorkerEpoch: ep1, WorkerID: 0, FnID: 10, MemMB: 0})
+
+	// Arrival MUST NOT falsely dispatch a warm hit to the evicted Epoch-1 sandbox!
+	if dec := p.OnArrival(scheduler.Request{FnID: 10, MemReqMB: 256}); !dec.Rejected {
+		t.Fatalf("expected rejection after evicting sole Epoch-1 sandbox, got %+v", dec)
+	}
+
+	// Repeat after MarkWorkerDead + revive -> Epoch 2.
+	ep2 := p.MarkWorkerDead(0)
+	p.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 0, TotalRAMMB: 1024, FreeRAMMB: 0, Load: 0})
+	p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 10, WorkerEpoch: ep2, TimestampNs: 4})
+	p.OnWorkerEvict(scheduler.EvictEvent{WorkerEpoch: ep2, WorkerID: 0, FnID: 10, MemMB: 0})
+	if dec := p.OnArrival(scheduler.Request{FnID: 10, MemReqMB: 256}); !dec.Rejected {
+		t.Fatalf("expected rejection after MarkWorkerDead + Epoch-2 evict, got %+v", dec)
+	}
+}
+
+func TestPlayerCausalOrderingStatusAndEvictNoDoubleCredit(t *testing.T) {
+	p := scheduler.NewFaaSTQStatic(1, 42)
+	// Worker 0 starts full (0 MB free) with 1 warm offer for fn 10 (512 MB).
+	p.OnWorkerStatus(scheduler.WorkerStatus{
+		WorkerID:    0,
+		TotalRAMMB:  1024,
+		FreeRAMMB:   0,
+		TimestampNs: 100,
+		EvictSeq:    0,
+		Load:        0,
+	})
+	p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 0, FnID: 10, WorkerEpoch: 0, TimestampNs: 101})
+
+	// Worker evicts fn 10 (512 MB, EvictSeq=1), and STATUS(Free=512, EvictSeq=1)
+	// arrives BEFORE EVICT(MemMB=512, EvictSeq=1).
+	p.OnWorkerStatus(scheduler.WorkerStatus{
+		WorkerID:    0,
+		TotalRAMMB:  1024,
+		FreeRAMMB:   512,
+		TimestampNs: 200,
+		EvictSeq:    1,
+		Load:        0,
+	})
+	p.OnWorkerEvict(scheduler.EvictEvent{
+		WorkerEpoch: 0,
+		EvictSeq:    1,
+		WorkerID:    0,
+		FnID:        10,
+		MemMB:       512,
+	})
+
+	// Reclaimed RAM MUST NOT be double-credited (FreeRAMMB stays 512, not 1024).
+	ws, _ := p.WorkerSnapshot(0)
+	if ws.FreeRAMMB != 512 {
+		t.Fatalf("FreeRAMMB = %d after causally superseded EVICT, want 512 (no double-credit)", ws.FreeRAMMB)
+	}
+
+	// Hard RAM guardrail MUST reject a 1024 MB cold request.
+	if dec := p.OnArrival(scheduler.Request{FnID: 99, MemReqMB: 1024}); !dec.Rejected || dec.Reason != scheduler.RejectInsufficientRAM {
+		t.Fatalf("expected RejectInsufficientRAM for 1024 MB request when FreeRAMMB=512, got %+v", dec)
+	}
+
+	// Even though RAM credit was skipped, fn 10's idle warm offer MUST still be invalidated!
+	decFn10 := p.OnArrival(scheduler.Request{FnID: 10, MemReqMB: 512})
+	if decFn10.Rejected || decFn10.IsWarm {
+		t.Fatalf("expected fn 10 idle offer to be invalidated (cold placement using 512 MB), got %+v", decFn10)
+	}
+
+	// Stale out-of-order STATUS (older TimestampNs / EvictSeq) must not clobber newer state.
+	p.OnWorkerStatus(scheduler.WorkerStatus{
+		WorkerID:    0,
+		TotalRAMMB:  1024,
+		FreeRAMMB:   1024,
+		TimestampNs: 150,
+		EvictSeq:    0,
+		Load:        0,
+	})
+	ws, _ = p.WorkerSnapshot(0)
+	if ws.FreeRAMMB != 0 {
+		t.Fatalf("stale STATUS overwrote FreeRAMMB to %d, want 0", ws.FreeRAMMB)
+	}
+}
+
+func TestPlayerSharedRescoreBudgetAcrossOverloadedBranch(t *testing.T) {
+	// Start in Memory-Tight (Epoch 1, CPU=3, RAM=10, Thresh=8).
+	p := scheduler.NewFaaSTQScheduler(scheduler.PlayerConfig{
+		Workers:         6,
+		Shards:          4,
+		InitialPlaybook: scheduler.PlaybookMemoryTight,
+		Seed:            123,
+	})
+
+	// Workers 0, 1: inserted at Epoch 2 later (already current PlaybookEpoch),
+	// overloaded (Load=4 >= Burst-Spread Thresh=4), very low initial scores so
+	// they sit at the very top of the heap and consume 2 rescoreSteps via the
+	// overloaded-offer branch.
+	// Workers 2, 3, 4: inserted at Epoch 1 (stale), NOT overloaded (Load=3 < 4),
+	// low Memory-Tight RAM usage -> low Epoch-1 scores, high Burst-Spread scores (>= 7500).
+	// Worker 5: inserted at Epoch 1, Load=0, 40% RAM -> Memory-Tight score 4000,
+	// Burst-Spread score 1600 (true optimum).
+	for w := uint32(2); w <= 4; w++ {
+		freeRAM := uint64(10000 - (w-1)*200)
+		p.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: w, TotalRAMMB: 10000, FreeRAMMB: freeRAM, Load: 3})
+		p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: w, FnID: 1, WorkerEpoch: 0, TimestampNs: int64(w)})
+		p.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: w, TotalRAMMB: 10000, FreeRAMMB: freeRAM, Load: 3})
+	}
+	p.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 5, TotalRAMMB: 10000, FreeRAMMB: 6000, Load: 0})
+	p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 5, FnID: 1, WorkerEpoch: 0, TimestampNs: 5})
+	p.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 5, TotalRAMMB: 10000, FreeRAMMB: 6000, Load: 0})
+
+	// Swap to Burst-Spread (Epoch 2, CPU=10, RAM=4, Thresh=4).
+	pb, changed := p.Playbooks().Swap(scheduler.PlaybookBurstSpread)
+	if !changed || pb.Epoch != 2 {
+		t.Fatalf("expected Burst-Spread Epoch 2, got pb=%+v changed=%v", pb, changed)
+	}
+
+	// Now push workers 0 and 1 at Epoch 2 with Score=0 (Load=0, Free=10000), then
+	// raise their Load to 4 (overloaded under Burst-Spread) so popBestWarm pops
+	// them FIRST, hits the overloaded-offer branch, and consumes 2 of the 4
+	// shared rescoreSteps!
+	for w := uint32(0); w <= 1; w++ {
+		p.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: w, TotalRAMMB: 10000, FreeRAMMB: 10000, Load: 0})
+		p.OnWorkerOffer(scheduler.OfferEvent{WorkerID: w, FnID: 1, WorkerEpoch: 0, TimestampNs: int64(10 + w)})
+		p.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: w, TotalRAMMB: 10000, FreeRAMMB: 10000, Load: 4})
+	}
+
+	// 1st arrival:
+	// - Workers 0 & 1 are overloaded -> stashed and re-scored (rescoreSteps = 2).
+	// - Workers 2 & 3 have PlaybookEpoch=1 -> re-scored and sunk (rescoreSteps = 4).
+	// - Worker 4 surfaces with PlaybookEpoch=1: shared rescoreSteps == 4 is exhausted,
+	//   so worker 4 is dispatched immediately rather than re-scoring past 4 steps!
+	d1 := p.OnArrival(scheduler.Request{FnID: 1, MemReqMB: 256})
+	if d1.Rejected || !d1.IsWarm || d1.WorkerID != 4 {
+		t.Fatalf("1st arrival: got %+v, want warm worker 4 (2 overloaded + 2 stale = 4 shared rescoreSteps)", d1)
+	}
+
+	// Also verify that when rescoreSteps is already exhausted (4), an overloaded
+	// stale-epoch offer is preserved verbatim (neither re-scored nor Epoch-bumped).
+	p2 := scheduler.NewFaaSTQScheduler(scheduler.PlayerConfig{
+		Workers:         6,
+		Shards:          4,
+		InitialPlaybook: scheduler.PlaybookMemoryTight,
+		Seed:            124,
+	})
+	for w := uint32(0); w < 5; w++ {
+		freeRAM := uint64(10000 - w*200)
+		p2.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: w, TotalRAMMB: 10000, FreeRAMMB: freeRAM, Load: 4})
+		p2.OnWorkerOffer(scheduler.OfferEvent{WorkerID: w, FnID: 2, WorkerEpoch: 0, TimestampNs: int64(w)})
+		p2.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: w, TotalRAMMB: 10000, FreeRAMMB: freeRAM, Load: 4})
+	}
+	p2.Playbooks().Swap(scheduler.PlaybookBurstSpread) // Epoch 2, Thresh=4
+
+	// Insert worker 5 at Epoch 2 with Score=5000 (Load=2, Free=10000), then
+	// overload it (Load=4) so arrival 1 cannot dispatch it either.
+	p2.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 5, TotalRAMMB: 10000, FreeRAMMB: 10000, Load: 2})
+	p2.OnWorkerOffer(scheduler.OfferEvent{WorkerID: 5, FnID: 2, WorkerEpoch: 0, TimestampNs: 5})
+	p2.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 5, TotalRAMMB: 10000, FreeRAMMB: 10000, Load: 4})
+
+	// Arrival 1: workers 0..3 exhaust all 4 rescoreSteps and sink to >=10000 (Epoch 2).
+	// Worker 4 (Epoch 1, score ~2300, Load=4) hits the overloaded branch with budget
+	// exhausted -> preserved verbatim (NOT re-scored to 10320 / Epoch 2!).
+	_ = p2.OnArrival(scheduler.Request{FnID: 2, MemReqMB: 256})
+
+	// Now make BOTH worker 4 and worker 5 uncongested (Load=0).
+	// If worker 4 had been wrongly re-scored to 10320 (Epoch 2), worker 5 (5000, Epoch 2)
+	// would win; because worker 4 kept its pre-exhaustion score (~2300, Epoch 1), it
+	// surfaces first, re-scores to 320 (Epoch 2), and wins!
+	p2.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 4, TotalRAMMB: 10000, FreeRAMMB: 9200, Load: 0})
+	p2.OnWorkerStatus(scheduler.WorkerStatus{WorkerID: 5, TotalRAMMB: 10000, FreeRAMMB: 10000, Load: 0})
+	dPreserved := p2.OnArrival(scheduler.Request{FnID: 2, MemReqMB: 256})
+	if dPreserved.Rejected || !dPreserved.IsWarm || dPreserved.WorkerID != 4 {
+		t.Fatalf("expected preserved overloaded worker 4 (not re-scored past budget) to win over worker 5, got %+v", dPreserved)
+	}
 }
 
 var benchDecisionSink scheduler.Decision

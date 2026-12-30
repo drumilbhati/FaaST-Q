@@ -39,8 +39,8 @@ func (s *stubScheduler) OnArrival(req scheduler.Request) scheduler.Decision {
 	}
 }
 
-func (s *stubScheduler) OnWorkerOffer(_ scheduler.OfferEvent)   { s.offers.Add(1) }
-func (s *stubScheduler) OnWorkerEvict(_ scheduler.EvictEvent)   { s.evicts.Add(1) }
+func (s *stubScheduler) OnWorkerOffer(_ scheduler.OfferEvent)    { s.offers.Add(1) }
+func (s *stubScheduler) OnWorkerEvict(_ scheduler.EvictEvent)    { s.evicts.Add(1) }
 func (s *stubScheduler) OnWorkerStatus(_ scheduler.WorkerStatus) { s.statuses.Add(1) }
 
 // assertPointerFree fails the test if t (or any nested field) contains a Go
@@ -97,8 +97,8 @@ func TestCoreStructSizes(t *testing.T) {
 		{"Request", unsafe.Sizeof(scheduler.Request{}), 24},
 		{"Decision", unsafe.Sizeof(scheduler.Decision{}), 16},
 		{"OfferEvent", unsafe.Sizeof(scheduler.OfferEvent{}), 24},
-		{"EvictEvent", unsafe.Sizeof(scheduler.EvictEvent{}), 24},
-		{"WorkerStatus", unsafe.Sizeof(scheduler.WorkerStatus{}), 32},
+		{"EvictEvent", unsafe.Sizeof(scheduler.EvictEvent{}), 32},
+		{"WorkerStatus", unsafe.Sizeof(scheduler.WorkerStatus{}), 40},
 	}
 
 	for _, tc := range tests {
@@ -122,7 +122,7 @@ func TestZeroValueSemantics(t *testing.T) {
 	}
 
 	var ev scheduler.EvictEvent
-	if ev.Forced || ev.WorkerEpoch != 0 || ev.WorkerID != 0 || ev.FnID != 0 || ev.MemMB != 0 {
+	if ev.Forced || ev.WorkerEpoch != 0 || ev.EvictSeq != 0 || ev.WorkerID != 0 || ev.FnID != 0 || ev.MemMB != 0 {
 		t.Fatalf("unexpected EvictEvent zero value: %+v", ev)
 	}
 
@@ -132,7 +132,7 @@ func TestZeroValueSemantics(t *testing.T) {
 	}
 
 	var st scheduler.WorkerStatus
-	if st.TotalRAMMB != 0 || st.FreeRAMMB != 0 || st.TimestampNs != 0 || st.WorkerID != 0 || st.Load != 0 {
+	if st.TotalRAMMB != 0 || st.FreeRAMMB != 0 || st.TimestampNs != 0 || st.EvictSeq != 0 || st.WorkerID != 0 || st.Load != 0 {
 		t.Fatalf("unexpected WorkerStatus zero value: %+v", st)
 	}
 }

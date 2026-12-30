@@ -57,13 +57,23 @@ func clampUint32(v uint64) uint32 {
 	return uint32(v)
 }
 
-// workerSlot is a cache-line-padded (64B) atomic scoreboard entry for one
-// worker, eliminating cross-shard lock contention and false sharing.
+// workerSlot is a cache-line-separated atomic scoreboard entry for one worker,
+// eliminating cross-shard lock contention and false sharing.
+//
+// Cache line 0 holds the hot-path atomics accessed lock-free by OnArrival.
+// Cache line 1 holds control-plane synchronization and causal-ordering state
+// used only by OFFER/EVICT/STATUS/lifecycle handlers (never touched by OnArrival).
 type workerSlot struct {
 	loadFree   atomic.Uint64 // bit-packed (Load << 32 | FreeRAMMB)
 	totalRAMMB atomic.Uint64 // fixed worker RAM ceiling in MB (0 = dead / uninitialized)
 	epoch      atomic.Uint64 // worker-wide crash/timeout/resync invalidation epoch
-	_          [40]byte      // pad to 64 bytes
+	_          [40]byte      // pad hot atomics to 64 bytes
+
+	ctrlMu                sync.Mutex
+	lastStatusTimestampNs int64
+	lastStatusEvictSeq    uint64
+	appliedEvictSeq       uint64
+	_                     [32]byte // pad control-plane line to 64 bytes
 }
 
 func (w *workerSlot) snapshot() WorkerState {
@@ -93,7 +103,9 @@ func (w *workerSlot) tryReserveWarm(maxLoad uint32, expectedEpoch uint64) (reser
 		next := packLoadFree(load+1, free)
 		if w.loadFree.CompareAndSwap(old, next) {
 			if w.totalRAMMB.Load() == 0 || w.epoch.Load() != expectedEpoch {
-				w.decrementLoad()
+				if !w.loadFree.CompareAndSwap(next, old) && w.epoch.Load() == expectedEpoch {
+					w.decrementLoad()
+				}
 				return false, true
 			}
 			return true, false
@@ -117,7 +129,9 @@ func (w *workerSlot) tryReserveCold(memReqMB uint32) bool {
 		next := packLoadFree(load+1, free-memReqMB)
 		if w.loadFree.CompareAndSwap(old, next) {
 			if w.totalRAMMB.Load() == 0 {
-				w.decrementLoad()
+				// Best-effort undo of our exact transition; MarkWorkerDead
+				// zeroes loadFree immediately after setting totalRAMMB=0.
+				w.loadFree.CompareAndSwap(next, old)
 				return false
 			}
 			return true
@@ -169,21 +183,57 @@ func (w *workerSlot) creditEvictRAM(memMB uint32) {
 }
 
 // reconcileStatus updates ground-truth TotalRAMMB, FreeRAMMB, and Load from an
-// asynchronous STATUS heartbeat without bumping worker-wide Epoch.
+// asynchronous STATUS heartbeat without bumping worker-wide Epoch, enforcing
+// causal ordering with EVICT deltas so reclaimed RAM is never double-credited.
 func (w *workerSlot) reconcileStatus(st WorkerStatus) {
+	w.ctrlMu.Lock()
+	defer w.ctrlMu.Unlock()
+
+	if st.EvictSeq < w.lastStatusEvictSeq {
+		return
+	}
+	if st.TimestampNs > 0 && st.TimestampNs < w.lastStatusTimestampNs {
+		return
+	}
+	if st.EvictSeq > w.lastStatusEvictSeq {
+		w.lastStatusEvictSeq = st.EvictSeq
+	}
+	if st.EvictSeq > w.appliedEvictSeq {
+		w.appliedEvictSeq = st.EvictSeq
+	}
+	if st.TimestampNs > w.lastStatusTimestampNs {
+		w.lastStatusTimestampNs = st.TimestampNs
+	}
+
+	if st.TotalRAMMB == 0 {
+		w.totalRAMMB.Store(0)
+		w.loadFree.Store(0)
+		return
+	}
+
 	free := st.FreeRAMMB
 	if free > st.TotalRAMMB {
 		free = st.TotalRAMMB
 	}
-	w.totalRAMMB.Store(st.TotalRAMMB)
+	// Publish loadFree before totalRAMMB so a previously dead/uninitialized
+	// worker never becomes visible with stale RAM headroom.
 	w.loadFree.Store(packLoadFree(st.Load, clampUint32(free)))
+	w.totalRAMMB.Store(st.TotalRAMMB)
 }
 
-// fnQueue holds the per-function warm min-heap and per-(fnID, workerID) idle
-// sandbox counts inside one shard.
+// workerIdleCount scopes a worker's per-function idle sandbox count to the
+// worker's generation epoch so BumpWorkerEpoch / MarkWorkerDead never leak
+// pre-resync counts into a newer generation without scanning any shards.
+type workerIdleCount struct {
+	epoch uint64
+	count uint32
+}
+
+// fnQueue holds the per-function warm min-heap and epoch-scoped
+// per-(fnID, workerID) idle sandbox counts inside one shard.
 type fnQueue struct {
 	heap      warmHeap
-	idleCount map[uint32]uint32 // workerID -> active idle warm sandbox count for this fnID
+	idleCount map[uint32]workerIdleCount // workerID -> epoch-scoped idle warm sandbox count for this fnID
 }
 
 type shard struct {
@@ -259,9 +309,14 @@ func (s *FaaSTQScheduler) MarkWorkerDead(workerID uint32) uint64 {
 		return 0
 	}
 	slot := &s.workers[workerID]
+	slot.ctrlMu.Lock()
 	slot.totalRAMMB.Store(0)
 	newEpoch := slot.epoch.Add(1)
 	slot.loadFree.Store(0)
+	slot.lastStatusTimestampNs = 0
+	slot.lastStatusEvictSeq = 0
+	slot.appliedEvictSeq = 0
+	slot.ctrlMu.Unlock()
 	return newEpoch
 }
 
@@ -272,7 +327,14 @@ func (s *FaaSTQScheduler) BumpWorkerEpoch(workerID uint32) uint64 {
 	if int(workerID) >= len(s.workers) {
 		return 0
 	}
-	return s.workers[workerID].epoch.Add(1)
+	slot := &s.workers[workerID]
+	slot.ctrlMu.Lock()
+	newEpoch := slot.epoch.Add(1)
+	slot.lastStatusTimestampNs = 0
+	slot.lastStatusEvictSeq = 0
+	slot.appliedEvictSeq = 0
+	slot.ctrlMu.Unlock()
+	return newEpoch
 }
 
 // WorkerSnapshot returns a lock-free read-only snapshot of workerID's
@@ -376,8 +438,11 @@ func (s *FaaSTQScheduler) popBestWarm(fnID uint32, pb *Playbook) (uint32, bool) 
 
 		// Two-level lazy deletion:
 		//   Level 1: Worker-wide liveness & WorkerEpoch (crash / timeout / resync)
-		//   Level 2: Shard-local per-(fnID, workerID) idle count (single-fn eviction)
-		if ws.TotalRAMMB == 0 || top.WorkerEpoch != ws.Epoch || q.idleCount[top.WorkerID] == 0 {
+		//   Level 2: Epoch-scoped shard-local per-(fnID, workerID) idle count (single-fn eviction)
+		// Stale heap entries are popped without decrementing q.idleCount because
+		// their epoch's count may already have been superseded or removed.
+		ic := q.idleCount[top.WorkerID]
+		if ws.TotalRAMMB == 0 || top.WorkerEpoch != ws.Epoch || ic.epoch != top.WorkerEpoch || ic.count == 0 {
 			q.heap.pop()
 			continue
 		}
@@ -396,7 +461,8 @@ func (s *FaaSTQScheduler) popBestWarm(fnID uint32, pb *Playbook) (uint32, bool) 
 		reserved, deadOrStale := slot.tryReserveWarm(maxLoad, top.WorkerEpoch)
 		if reserved {
 			q.heap.pop()
-			q.idleCount[top.WorkerID]--
+			ic.count--
+			q.idleCount[top.WorkerID] = ic
 			for i := 0; i < nOverloaded; i++ {
 				q.heap.push(overloaded[i])
 			}
@@ -409,9 +475,14 @@ func (s *FaaSTQScheduler) popBestWarm(fnID uint32, pb *Playbook) (uint32, bool) 
 
 		// Valid warm offer on a temporarily overloaded worker: stash on stack
 		// (0 allocs) so we can check other warm workers without losing it.
+		// Share MaxRescoreSteps across both re-scoring paths; preserve the
+		// offer verbatim when the re-score budget is exhausted.
 		popped := q.heap.pop()
-		popped.Score = scoreWorker(ws, pb)
-		popped.PlaybookEpoch = pb.Epoch
+		if rescoreSteps < MaxRescoreSteps {
+			rescoreSteps++
+			popped.Score = scoreWorker(ws, pb)
+			popped.PlaybookEpoch = pb.Epoch
+		}
 		overloaded[nOverloaded] = popped
 		nOverloaded++
 		if nOverloaded == maxOverloadSkips {
@@ -547,19 +618,21 @@ func (s *FaaSTQScheduler) coldPlacePowerOfK(pb *Playbook, memReqMB uint32) (uint
 	return 0, false
 }
 
-// OnWorkerOffer decrements predicted worker Load(w) and pushes one WarmOffer
-// into shards[ev.FnID % K] while incrementing the per-(fnID, workerID) idle count.
+// OnWorkerOffer validates the offer's worker generation before decrementing
+// predicted worker Load(w) and pushing one WarmOffer into shards[ev.FnID % K]
+// with an epoch-scoped per-(fnID, workerID) idle count.
 func (s *FaaSTQScheduler) OnWorkerOffer(ev OfferEvent) {
 	if int(ev.WorkerID) >= len(s.workers) {
 		return
 	}
 	slot := &s.workers[ev.WorkerID]
-	slot.decrementLoad()
-
-	ws := slot.snapshot()
-	if ws.TotalRAMMB == 0 || ev.WorkerEpoch != ws.Epoch {
+	slot.ctrlMu.Lock()
+	if slot.totalRAMMB.Load() == 0 || ev.WorkerEpoch != slot.epoch.Load() {
+		slot.ctrlMu.Unlock()
 		return
 	}
+	slot.decrementLoad()
+	ws := slot.snapshot()
 
 	pb := s.playbooks.Load()
 	if pb == nil {
@@ -572,11 +645,21 @@ func (s *FaaSTQScheduler) OnWorkerOffer(ev OfferEvent) {
 	q := sh.fns[ev.FnID]
 	if q == nil {
 		q = &fnQueue{
-			idleCount: make(map[uint32]uint32, 4),
+			idleCount: make(map[uint32]workerIdleCount, 4),
 		}
 		sh.fns[ev.FnID] = q
 	}
-	q.idleCount[ev.WorkerID]++
+	ic := q.idleCount[ev.WorkerID]
+	if ic.epoch < ev.WorkerEpoch {
+		ic = workerIdleCount{epoch: ev.WorkerEpoch, count: 1}
+	} else if ic.epoch == ev.WorkerEpoch {
+		ic.count++
+	} else {
+		sh.mu.Unlock()
+		slot.ctrlMu.Unlock()
+		return
+	}
+	q.idleCount[ev.WorkerID] = ic
 	q.heap.push(WarmOffer{
 		WorkerEpoch:   ev.WorkerEpoch,
 		PlaybookEpoch: pb.Epoch,
@@ -584,25 +667,52 @@ func (s *FaaSTQScheduler) OnWorkerOffer(ev OfferEvent) {
 		WorkerID:      ev.WorkerID,
 	})
 	sh.mu.Unlock()
+	slot.ctrlMu.Unlock()
 }
 
-// OnWorkerEvict optimistically credits reclaimed EvictEvent.MemMB (clamped at
-// TotalRAMMB) and decrements the per-(fnID, workerID) idle sandbox count inside
-// shards[ev.FnID % K] without bumping worker-wide Epoch or scanning any heap.
+// OnWorkerEvict validates EvictEvent.WorkerEpoch against the current worker
+// generation, applies reclaimed EvictEvent.MemMB at most once in causal order
+// with WorkerStatus snapshots, and always invalidates the epoch-scoped
+// per-(fnID, workerID) idle count inside shards[ev.FnID % K] without bumping
+// worker-wide Epoch or scanning any heap.
 func (s *FaaSTQScheduler) OnWorkerEvict(ev EvictEvent) {
 	if int(ev.WorkerID) >= len(s.workers) {
 		return
 	}
-	s.workers[ev.WorkerID].creditEvictRAM(ev.MemMB)
+	slot := &s.workers[ev.WorkerID]
+	slot.ctrlMu.Lock()
+	if slot.totalRAMMB.Load() == 0 || ev.WorkerEpoch != slot.epoch.Load() {
+		slot.ctrlMu.Unlock()
+		return
+	}
+
+	shouldCreditRAM := false
+	if ev.EvictSeq > 0 {
+		if ev.EvictSeq > slot.appliedEvictSeq {
+			slot.appliedEvictSeq = ev.EvictSeq
+			shouldCreditRAM = true
+		}
+	} else if slot.appliedEvictSeq == 0 {
+		shouldCreditRAM = true
+	}
+	if shouldCreditRAM {
+		slot.creditEvictRAM(ev.MemMB)
+	}
 
 	sh := &s.shards[ev.FnID%uint32(len(s.shards))]
 	sh.mu.Lock()
 	if q := sh.fns[ev.FnID]; q != nil {
-		if cnt := q.idleCount[ev.WorkerID]; cnt > 0 {
-			q.idleCount[ev.WorkerID] = cnt - 1
+		if ic, ok := q.idleCount[ev.WorkerID]; ok {
+			if ic.epoch < ev.WorkerEpoch {
+				q.idleCount[ev.WorkerID] = workerIdleCount{epoch: ev.WorkerEpoch, count: 0}
+			} else if ic.epoch == ev.WorkerEpoch && ic.count > 0 {
+				ic.count--
+				q.idleCount[ev.WorkerID] = ic
+			}
 		}
 	}
 	sh.mu.Unlock()
+	slot.ctrlMu.Unlock()
 }
 
 // OnWorkerStatus reconciles predicted worker Load and FreeRAMMB against
