@@ -88,6 +88,7 @@ type OfferEvent struct {
 // periodic STATUS heartbeat.
 type EvictEvent struct {
 	WorkerEpoch uint64 // Worker's monotonic state epoch (not bumped on single-fn evictions).
+	EvictSeq    uint64 // Per-worker monotonic eviction sequence for causal ordering with WorkerStatus (0 = unsequenced).
 	WorkerID    uint32 // Worker ID where the sandbox was evicted.
 	FnID        uint32 // Function ID of the evicted sandbox.
 	MemMB       uint32 // Reclaimed sandbox memory footprint in MB.
@@ -103,6 +104,7 @@ type WorkerStatus struct {
 	TotalRAMMB  uint64 // Fixed worker memory ceiling in MB.
 	FreeRAMMB   uint64 // Observed available worker memory in MB.
 	TimestampNs int64  // Heartbeat timestamp in nanoseconds (virtual or monotonic).
+	EvictSeq    uint64 // Highest EvictSeq already reflected in FreeRAMMB (0 = unsequenced).
 	WorkerID    uint32 // Reporting worker ID.
 	Load        uint32 // Observed active in-flight request count on the worker.
 }

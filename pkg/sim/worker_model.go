@@ -131,7 +131,8 @@ type workerModel struct {
 	busySlots uint32
 	waitQueue []pendingExec
 
-	epoch uint64
+	epoch    uint64
+	evictSeq uint64
 
 	sandboxes map[uint64]*sandbox
 	idleByFn  map[uint32][]*sandbox
@@ -200,6 +201,7 @@ func (w *workerModel) status(nowNs int64) scheduler.WorkerStatus {
 		TotalRAMMB:  w.totalRAMMB,
 		FreeRAMMB:   w.freeRAMMB,
 		TimestampNs: nowNs,
+		EvictSeq:    w.evictSeq,
 		WorkerID:    w.id,
 		Load:        w.activeLoad(),
 	}
@@ -352,8 +354,10 @@ func (w *workerModel) evictSandbox(sb *sandbox, nowNs int64, forced bool, emitEv
 		w.ttlExpirations++
 	}
 
+	w.evictSeq++
 	emitEvict(scheduler.EvictEvent{
 		WorkerEpoch: w.epoch,
+		EvictSeq:    w.evictSeq,
 		WorkerID:    w.id,
 		FnID:        sb.fnID,
 		MemMB:       uint32(sb.memMB),

@@ -90,22 +90,22 @@ type WorkerSummary struct {
 
 // RunSummary aggregates deterministic cluster-wide statistics from Engine.Run.
 type RunSummary struct {
-	TotalArrivals    uint64
-	Dispatched       uint64
-	Completed        uint64
-	WarmHits         uint64
-	ColdStarts       uint64
-	Rejected         uint64
-	OOMs             uint64
-	ForcedEvictions  uint64
-	TTLExpirations   uint64
-	WastedMemMBSec   float64 // WMT: idle sandbox memory-time integral (MB*s).
-	BusyMemMBSec     float64 // Busy sandbox memory-time integral (MB*s).
-	EMCR             float64 // BusyMemMBSec / (BusyMemMBSec + WastedMemMBSec).
-	SimStartNs       int64
-	SimEndNs         int64
-	EventsProcessed  uint64
-	WorkerSummaries  []WorkerSummary
+	TotalArrivals   uint64
+	Dispatched      uint64
+	Completed       uint64
+	WarmHits        uint64
+	ColdStarts      uint64
+	Rejected        uint64
+	OOMs            uint64
+	ForcedEvictions uint64
+	TTLExpirations  uint64
+	WastedMemMBSec  float64 // WMT: idle sandbox memory-time integral (MB*s).
+	BusyMemMBSec    float64 // Busy sandbox memory-time integral (MB*s).
+	EMCR            float64 // BusyMemMBSec / (BusyMemMBSec + WastedMemMBSec).
+	SimStartNs      int64
+	SimEndNs        int64
+	EventsProcessed uint64
+	WorkerSummaries []WorkerSummary
 }
 
 // Engine executes a deterministic discrete-event simulation over any
@@ -443,6 +443,7 @@ func (e *Engine) scheduleEvict(ev scheduler.EvictEvent) {
 		FnID:        ev.FnID,
 		MemMB:       ev.MemMB,
 		WorkerEpoch: ev.WorkerEpoch,
+		EvictSeq:    ev.EvictSeq,
 		Forced:      ev.Forced,
 	})
 }
@@ -459,6 +460,7 @@ func (e *Engine) handleOffer(ev Event) {
 func (e *Engine) handleEvict(ev Event) {
 	e.sched.OnWorkerEvict(scheduler.EvictEvent{
 		WorkerEpoch: ev.WorkerEpoch,
+		EvictSeq:    ev.EvictSeq,
 		WorkerID:    ev.WorkerID,
 		FnID:        ev.FnID,
 		MemMB:       ev.MemMB,

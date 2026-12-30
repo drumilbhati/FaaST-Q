@@ -30,6 +30,7 @@ type Event struct {
 	SandboxID   uint64
 	SandboxGen  uint64
 	WorkerEpoch uint64
+	EvictSeq    uint64
 	Request     scheduler.Request
 	WorkerID    uint32
 	FnID        uint32
